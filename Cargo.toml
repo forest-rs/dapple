@@ -107,12 +107,14 @@ dapple_logic = { path = "crates/dapple_logic" }
 dapple_material = { path = "crates/dapple_material" }
 dapple_package = { path = "crates/dapple_package" }
 dapple_raster = { path = "crates/dapple_raster" }
-execution_graph = { default-features = false, version = "0.1.0" }
-# Pinned to one forest-rs/execution main commit (with f32 math intrinsics bit
-# for bit with `libm`, O(1) host import dispatch and `math::LIBM_VERSION`); no
-# crates.io release contains them yet. It pins `libm` to exactly the release
-# `LIBM_VERSION` names, which holds this workspace's `libm` there too.
-execution_tape = { default-features = false, git = "https://github.com/forest-rs/execution", rev = "4144fa23bad46845615d408242fd60cd61da4a40" }
+# Pinned to one forest-rs/execution main commit so `execution_graph` and
+# `execution_tape` stay aligned on the same revision (with `NodeOutcome<V, E>`,
+# dynamic node output reads, f32 math intrinsics bit for bit with `libm`, O(1)
+# host import dispatch and `math::LIBM_VERSION`); no crates.io release contains
+# them yet. `execution_tape` pins `libm` to exactly the release `LIBM_VERSION`
+# names, which holds this workspace's `libm` there too.
+execution_graph = { default-features = false, git = "https://github.com/forest-rs/execution", rev = "8e690913cb3ebcca26822818d5a39002bfcac64b" }
+execution_tape = { default-features = false, git = "https://github.com/forest-rs/execution", rev = "8e690913cb3ebcca26822818d5a39002bfcac64b" }
 # Pinned to one forest-rs/exedra main commit (after the merge of #98, with the
 # keyed hash contract, tangents, attribute streams and layer propagation);
 # no crates.io release contains them yet. Keep every exedra crate on the same

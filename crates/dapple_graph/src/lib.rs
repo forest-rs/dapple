@@ -1533,7 +1533,7 @@ impl Executor for DappleExecutor {
         inputs: &[GraphValue],
         outputs: &mut Vec<GraphValue>,
         access: &mut NodeAccess<'_, GraphValue>,
-    ) -> Result<NodeOutcome, NodeError> {
+    ) -> Result<NodeOutcome<GraphValue, NodeError>, NodeError> {
         // A failed run leaves each node's state as the protocol in `changes`
         // requires, so there is nothing to undo here.
         outputs.push(self.run_node(node, inputs)?);

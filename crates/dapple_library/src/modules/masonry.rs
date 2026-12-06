@@ -443,12 +443,7 @@ impl Module for RubbleWall {
             roughness: Vec::with_capacity(grid.len()),
             height: Vec::with_capacity(grid.len()),
         };
-        #[expect(
-            clippy::needless_range_loop,
-            reason = "several per-texel arrays in step"
-        )]
-        for i in 0..grid.len() {
-            let id = units.id[i];
+        for (i, &id) in units.id.iter().enumerate() {
             let tone = 1.0 + variety * 0.35 * (unit_random(seed, id, "tone") - 0.5);
             let warm = 1.0 + variety * 0.12 * (unit_random(seed, id, "warm") - 0.5);
             let f = face.values()[i];
@@ -543,12 +538,7 @@ impl Module for FlintWall {
             roughness: Vec::with_capacity(grid.len()),
             height: Vec::with_capacity(grid.len()),
         };
-        #[expect(
-            clippy::needless_range_loop,
-            reason = "several per-texel arrays in step"
-        )]
-        for i in 0..grid.len() {
-            let id = units.id[i];
+        for (i, &id) in units.id.iter().enumerate() {
             // Flints range from blue-black to grey-brown.
             let hue = unit_random(seed, id, "hue");
             let tint = Vec3::new(0.9 + 0.3 * hue, 1.0, 1.12 - 0.3 * hue);
@@ -726,7 +716,7 @@ impl Module for Marble {
             roughness: Vec::with_capacity(grid.len()),
             height: Vec::with_capacity(grid.len()),
         };
-        for i in 0..grid.len() {
+        for (i, &edge) in units.edge.iter().enumerate() {
             let p = grid.center(i) - grid.origin;
             let v = veins.nearest(p).map_or(0.0, |n| {
                 let w = n.width.max(t);
@@ -740,7 +730,7 @@ impl Module for Marble {
             let c = ground * (1.0 - 0.07 * cloud.values()[i]);
             s.color.push(c + (vein - c) * k);
             s.roughness.push(rough);
-            s.height.push(arris(units.edge[i], 0.0008, 0.0003));
+            s.height.push(arris(edge, 0.0008, 0.0003));
         }
         // Hairline joints: marble dust in a pale mortar, nearly invisible.
         let joints = mortar(cx, &units.edge, ground * 0.8, 0.0003, 0.002)?;

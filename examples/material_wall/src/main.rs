@@ -169,10 +169,6 @@ fn swatches() -> Result<(Vec<Swatch>, Vec<LeftOut>)> {
         let name = compiled.interface().id.name.into_owned();
         // Every package at its defaults, then at its presets.
         let family = name.strip_prefix(PACKAGED).unwrap_or(&name).to_owned();
-        #[expect(
-            clippy::arc_with_non_send_sync,
-            reason = "the registry hands out modules as `Arc<dyn Module>`; the wall is one thread"
-        )]
         let module: Arc<dyn Module> = Arc::new(compiled.clone());
         let interface = compiled.interface();
         if !package.presets.iter().any(|p| at_defaults(p, &interface)) {

@@ -6,7 +6,6 @@
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::cell::RefCell;
 use core::fmt;
 
 use execution_tape::host::{Host, HostContext, HostError, SigHash, ValueRef};
@@ -18,7 +17,7 @@ use execution_tape::verifier::VerifiedProgram;
 use execution_tape::vm::{Limits, Trap, Vm};
 
 use crate::check::{Scope, Typed};
-use crate::emit::{TRAP_CLAMP, TRAP_OVERFLOW, emit, expression_of};
+use crate::emit::{TRAP_CLAMP, TRAP_OVERFLOW, emit, span_location};
 use crate::error::{Error, ErrorKind, RunError, RunErrorKind};
 use crate::syntax::parse;
 use crate::{Span, Type, Value};
@@ -162,11 +161,11 @@ impl Builder {
         Ok(Program {
             program: Arc::new(emitted.program),
             bytes: Arc::from(emitted.bytes),
+            spans: Arc::from(emitted.spans),
             inputs: self.inputs.iter().map(|(_, t)| *t).collect(),
             outputs: self.expressions.iter().map(|e| e.ty).collect(),
             instructions: emitted.instructions,
             fuel: emitted.instructions,
-            parked: RefCell::new(None),
         })
     }
 }
@@ -188,41 +187,63 @@ impl Host for NoHost {
     }
 }
 
-/// A VM with the program installed, and buffers, kept between runs.
-struct Parked {
+/// A VM with one installed program, kept inside a [`Scratch`].
+struct Installed {
+    program: Arc<VerifiedProgram>,
     vm: Vm<NoHost>,
     unit: UnitId,
+}
+
+/// Reusable caller-owned execution state for running [`Program`]s.
+///
+/// Keeps an installed VM and argument/result buffers across runs so repeated
+/// evaluations of a [`Program`] avoid re-allocating or re-installing it,
+/// while keeping [`Program`] itself immutable and `Send + Sync`. One
+/// `Scratch` can run different programs sequentially; switching programs or
+/// recovering from a trap installs a fresh VM and reuses the buffers.
+#[derive(Default)]
+pub struct Scratch {
+    installed: Option<Installed>,
     args: Vec<TapeValue>,
     results: Vec<TapeValue>,
+}
+
+impl Scratch {
+    /// Empty scratch space; the first [`Program::run_with`] installs the
+    /// program on demand.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            installed: None,
+            args: Vec::new(),
+            results: Vec::new(),
+        }
+    }
+}
+
+impl fmt::Debug for Scratch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Scratch")
+            .field("installed", &self.installed.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Compiled expressions: one verified tape function from the inputs to
 /// one result per expression. Built by a [`Builder`].
 ///
-/// [`Self::run`] runs it on a VM kept between runs, under a fuel budget.
+/// Immutable and `Send + Sync`: share freely across threads and run with
+/// [`Self::run_with`] on a worker-owned [`Scratch`], or [`Self::run`] for
+/// one-off calls.
+#[derive(Clone)]
 pub struct Program {
     program: Arc<VerifiedProgram>,
     bytes: Arc<[u8]>,
+    spans: Arc<[(usize, Span)]>,
     inputs: Vec<Type>,
     outputs: Vec<Type>,
     instructions: u64,
     fuel: u64,
-    parked: RefCell<Option<Parked>>,
-}
-
-impl Clone for Program {
-    /// The same program, sharing its code; it parks a VM of its own.
-    fn clone(&self) -> Self {
-        Self {
-            program: Arc::clone(&self.program),
-            bytes: Arc::clone(&self.bytes),
-            inputs: self.inputs.clone(),
-            outputs: self.outputs.clone(),
-            instructions: self.instructions,
-            fuel: self.fuel,
-            parked: RefCell::new(None),
-        }
-    }
 }
 
 impl fmt::Debug for Program {
@@ -291,12 +312,8 @@ impl Program {
     }
 
     /// Sets the fuel a run may spend.
-    pub fn set_fuel(&mut self, fuel: u64) {
+    pub const fn set_fuel(&mut self, fuel: u64) {
         self.fuel = fuel;
-        let limits = self.limits();
-        if let Some(parked) = self.parked.get_mut() {
-            parked.vm.set_limits(limits);
-        }
     }
 
     fn limits(&self) -> Limits {
@@ -308,82 +325,90 @@ impl Program {
         }
     }
 
-    fn fresh(&self) -> Result<Parked, RunError> {
+    fn install(&self) -> Result<Installed, RunError> {
         let mut vm = Vm::new(NoHost, self.limits());
         let unit = vm
             .install(Arc::clone(&self.program))
             .map_err(|e| RunError {
                 expression: None,
+                span: None,
                 kind: RunErrorKind::Trap(e.to_string()),
             })?;
-        Ok(Parked {
+        Ok(Installed {
+            program: Arc::clone(&self.program),
             vm,
             unit,
-            args: Vec::with_capacity(self.inputs.len()),
-            results: Vec::with_capacity(self.outputs.len()),
         })
     }
 
     /// Runs the program on `inputs`, one value per input in order, and
     /// returns one value per expression.
     ///
+    /// Allocates a fresh [`Scratch`] per call; use [`Self::run_with`] in hot
+    /// loops to reuse the VM and buffers.
+    ///
     /// # Errors
     ///
     /// [`RunErrorKind::Inputs`] for inputs of the wrong count or types;
-    /// otherwise what stopped the run, naming the expression it was in.
+    /// otherwise what stopped the run, naming the expression and source span
+    /// it was in.
     pub fn run(&self, inputs: &[Value]) -> Result<Vec<Value>, RunError> {
+        let mut scratch = Scratch::new();
+        self.run_with(&mut scratch, inputs)
+    }
+
+    /// Runs the program on `inputs` using `scratch`, reusing its VM when the
+    /// same program is already installed and its argument/result buffers.
+    ///
+    /// # Errors
+    ///
+    /// [`RunErrorKind::Inputs`] for inputs of the wrong count or types;
+    /// otherwise what stopped the run, naming the expression and source span
+    /// it was in.
+    pub fn run_with(
+        &self,
+        scratch: &mut Scratch,
+        inputs: &[Value],
+    ) -> Result<Vec<Value>, RunError> {
         if inputs.len() != self.inputs.len()
             || inputs.iter().zip(&self.inputs).any(|(v, t)| v.ty() != *t)
         {
             return Err(RunError {
                 expression: None,
+                span: None,
                 kind: RunErrorKind::Inputs,
             });
         }
-        // A run cannot re-enter (the program calls nothing), so the parked
-        // VM is free unless a caller shares this program across a run of
-        // its own; then the run takes a fresh one, and drops it after. The
-        // parked VM is borrowed where it is, not moved out and back.
-        let Ok(mut slot) = self.parked.try_borrow_mut() else {
-            return self.run_on(&mut self.fresh()?, inputs);
-        };
-        let parked = match &mut *slot {
-            Some(parked) => parked,
-            empty => empty.insert(self.fresh()?),
-        };
-        let ran = self.run_on(parked, inputs);
-        if ran.is_err() {
-            // The VM is dropped rather than trusted after a trap.
-            *slot = None;
+        let limits = self.limits();
+        let reuse = scratch
+            .installed
+            .as_ref()
+            .is_some_and(|i| Arc::ptr_eq(&i.program, &self.program));
+        if !reuse {
+            scratch.installed = Some(self.install()?);
         }
-        ran
-    }
+        let installed = scratch.installed.as_mut().expect("installed above");
+        installed.vm.set_limits(limits);
 
-    /// [`Self::run`] on `parked`, with `inputs` checked.
-    fn run_on(&self, parked: &mut Parked, inputs: &[Value]) -> Result<Vec<Value>, RunError> {
-        let Parked {
-            vm,
-            unit,
-            args,
-            results,
-        } = parked;
-        args.clear();
-        args.extend(inputs.iter().map(|v| match *v {
+        scratch.args.clear();
+        scratch.args.extend(inputs.iter().map(|v| match *v {
             Value::Scalar(x) => TapeValue::F32(x),
             Value::Integer(n) => TapeValue::U32(n),
             Value::Flag(b) => TapeValue::Bool(b),
         }));
-        results.clear();
-        let ran = vm.run_into(
-            FuncRef::new(*unit, FuncId(0)),
-            args,
-            results,
+        scratch.results.clear();
+        let ran = installed.vm.run_into(
+            FuncRef::new(installed.unit, FuncId(0)),
+            &scratch.args,
+            &mut scratch.results,
             TraceMask::NONE,
             None,
             None,
         );
         if let Err(trap) = ran {
-            let expression = expression_of(trap.span_id);
+            // Drop the VM rather than trusting it after a trap.
+            scratch.installed = None;
+            let (expression, span) = span_location(&self.spans, trap.span_id);
             let kind = match trap.trap {
                 Trap::FuelExceeded => RunErrorKind::OutOfFuel,
                 Trap::TrapCode(TRAP_OVERFLOW) => RunErrorKind::Overflow,
@@ -391,23 +416,34 @@ impl Program {
                 Trap::DivByZero => RunErrorKind::DivisionByZero,
                 _ => RunErrorKind::Trap(trap.to_string()),
             };
-            return Err(RunError { expression, kind });
-        }
-        if results.len() != self.outputs.len() {
             return Err(RunError {
-                expression: None,
-                kind: RunErrorKind::Trap(alloc::format!("returned {} values", results.len())),
+                expression,
+                span,
+                kind,
             });
         }
-        let mut out = Vec::with_capacity(results.len());
-        for (v, t) in results.iter().zip(&self.outputs) {
+        if scratch.results.len() != self.outputs.len() {
+            scratch.installed = None;
+            return Err(RunError {
+                expression: None,
+                span: None,
+                kind: RunErrorKind::Trap(alloc::format!(
+                    "returned {} values",
+                    scratch.results.len()
+                )),
+            });
+        }
+        let mut out = Vec::with_capacity(scratch.results.len());
+        for (v, t) in scratch.results.iter().zip(&self.outputs) {
             out.push(match (v, t) {
                 (TapeValue::F32(x), Type::Scalar) => Value::Scalar(*x),
                 (TapeValue::U32(n), Type::Integer) => Value::Integer(*n),
                 (TapeValue::Bool(b), Type::Flag) => Value::Flag(*b),
                 (other, _) => {
+                    scratch.installed = None;
                     return Err(RunError {
                         expression: None,
+                        span: None,
                         kind: RunErrorKind::Trap(alloc::format!("returned {other:?}")),
                     });
                 }

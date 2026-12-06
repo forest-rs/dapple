@@ -21,7 +21,7 @@ use std::hint::black_box;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use dapple_field::Edge;
 use dapple_library::packages::{PACKAGES, PAINTED_STEEL, VARNISHED_BOARD, registry};
-use dapple_logic::Value;
+use dapple_logic::{Scratch, Value};
 use dapple_material::Grid;
 use dapple_material::module::{Bind, Context};
 use dapple_material::resource::NoResources;
@@ -75,8 +75,13 @@ fn bench_package(c: &mut Criterion) {
         })
         .collect();
     let mut group = c.benchmark_group("package/logic");
+    let mut scratch = Scratch::new();
     group.bench_function("painted_steel", |b| {
-        b.iter(|| program.run(black_box(&inputs)).expect("runs"));
+        b.iter(|| {
+            program
+                .run_with(&mut scratch, black_box(&inputs))
+                .expect("runs")
+        });
     });
     group.finish();
 

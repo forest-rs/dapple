@@ -36,6 +36,9 @@ pub(crate) struct Emitted {
     /// Instructions in the function: no run executes more, as nothing
     /// branches backward.
     pub(crate) instructions: u64,
+    /// Per emitted span id (`id - 1`): the owning expression index and the
+    /// sub-expression span in that expression's source.
+    pub(crate) spans: Vec<(usize, Span)>,
 }
 
 pub(crate) const fn value_type(t: Type) -> ValueType {
@@ -55,17 +58,18 @@ fn tape_error(e: impl core::fmt::Display) -> Error {
 /// names no expression.
 const GLUE: SpanId = SpanId::new(u64::MAX);
 
-/// The span of expression `index`'s code: `index + 1`, as span ids are
-/// non-zero.
-fn expression_span(index: usize) -> SpanId {
-    SpanId::new(index as u64 + 1)
-}
-
-/// The expression whose code a trap's span is, if any.
-pub(crate) fn expression_of(span: Option<SpanId>) -> Option<usize> {
+/// The expression and source span whose code a trap's span id refers to,
+/// if any.
+pub(crate) fn span_location(
+    spans: &[(usize, Span)],
+    span: Option<SpanId>,
+) -> (Option<usize>, Option<Span>) {
     match span {
-        Some(GLUE) | None => None,
-        Some(span) => usize::try_from(span.get() - 1).ok(),
+        Some(GLUE) | None => (None, None),
+        Some(id) => usize::try_from(id.get() - 1)
+            .ok()
+            .and_then(|idx| spans.get(idx).copied())
+            .map_or((None, None), |(expr, s)| (Some(expr), Some(s))),
     }
 }
 
@@ -117,9 +121,19 @@ struct Emitter {
     asm: Asm,
     inputs: Vec<Reg>,
     literals: Vec<(Literal, Reg)>,
+    current_expr: usize,
+    spans: Vec<(usize, Span)>,
 }
 
 impl Emitter {
+    /// Marks subsequent instructions with the current expression and `span`,
+    /// assigning a sequential structural `SpanId` so encoded bytes stay
+    /// invariant to whitespace and redundant parentheses.
+    fn mark(&mut self, span: Span) {
+        self.spans.push((self.current_expr, span));
+        self.asm.span(SpanId::new(self.spans.len() as u64));
+    }
+
     fn reg(&mut self, t: ValueType) -> Reg {
         self.asm.alloc_register(t)
     }
@@ -157,6 +171,7 @@ impl Emitter {
             Node::Input(i) => self.inputs[*i],
             Node::Unary(op, a) => {
                 let a = self.emit(a)?;
+                self.mark(t.span);
                 let d = self.reg(value_type(t.ty));
                 match op {
                     Unary::Neg => self.asm.f32_neg(d, a),
@@ -167,6 +182,7 @@ impl Emitter {
             Node::Binary(op @ (Binary::And | Binary::Or), a, b) => {
                 // Evaluate `b` only when `a` does not decide.
                 let a = self.emit(a)?;
+                self.mark(t.span);
                 let d = self.reg(ValueType::Bool);
                 self.asm.mov(d, a);
                 let (rhs, join) = (self.asm.label(), self.asm.label());
@@ -177,6 +193,7 @@ impl Emitter {
                 }
                 self.place(rhs)?;
                 let b = self.emit(b)?;
+                self.mark(t.span);
                 self.asm.mov(d, b).jmp(join);
                 self.place(join)?;
                 d
@@ -184,19 +201,23 @@ impl Emitter {
             Node::Binary(op, a, b) => {
                 let operands = a.ty;
                 let (a, b) = (self.emit(a)?, self.emit(b)?);
+                self.mark(t.span);
                 self.binary(*op, operands, a, b, value_type(t.ty))?
             }
             Node::Cond(c, a, b) => {
                 let c = self.emit(c)?;
+                self.mark(t.span);
                 let d = self.reg(value_type(t.ty));
                 let (then, otherwise, join) =
                     (self.asm.label(), self.asm.label(), self.asm.label());
                 self.asm.br(c, then, otherwise);
                 self.place(then)?;
                 let a = self.emit(a)?;
+                self.mark(t.span);
                 self.asm.mov(d, a).jmp(join);
                 self.place(otherwise)?;
                 let b = self.emit(b)?;
+                self.mark(t.span);
                 self.asm.mov(d, b).jmp(join);
                 self.place(join)?;
                 d
@@ -207,6 +228,7 @@ impl Emitter {
                 for a in args {
                     regs.push(self.emit(a)?);
                 }
+                self.mark(t.span);
                 self.call(*f, operands, &regs)?
             }
         })
@@ -444,10 +466,13 @@ pub(crate) fn emit(
         asm: pb.function_asm(f).map_err(tape_error)?,
         inputs: regs,
         literals: Vec::new(),
+        current_expr: 0,
+        spans: Vec::new(),
     };
 
-    // Each instruction is marked with the span of what it is for, so a trap
-    // names its expression (`expression_of`). A mark lasts until the next.
+    // Each instruction is marked with the span of the sub-expression it is
+    // for, so a trap names both the expression and the offending operation
+    // (`span_location`). A mark lasts until the next.
     e.asm.span(GLUE);
     let mut all = Vec::new();
     for x in expressions {
@@ -476,13 +501,14 @@ pub(crate) fn emit(
 
     let mut rets: Vec<Reg> = vec![];
     for (i, (x, condition)) in expressions.iter().zip(conditions).enumerate() {
-        e.asm.span(expression_span(i));
+        e.current_expr = i;
         let r = match *condition {
             None => e.emit(x)?,
             Some((c, holds)) => {
                 let c = *rets
                     .get(c)
                     .ok_or_else(|| tape_error("a condition after its expression"))?;
+                e.mark(x.span);
                 let d = e.reg(value_type(x.ty));
                 let (run, skip, join) = (e.asm.label(), e.asm.label(), e.asm.label());
                 if holds {
@@ -492,8 +518,10 @@ pub(crate) fn emit(
                 }
                 e.place(run)?;
                 let r = e.emit(x)?;
+                e.mark(x.span);
                 e.asm.mov(d, r).jmp(join);
                 e.place(skip)?;
+                e.mark(x.span);
                 match x.ty {
                     Type::Scalar => e.asm.const_f32_bits(d, 0),
                     Type::Integer => e.asm.const_u32(d, 0),
@@ -507,6 +535,7 @@ pub(crate) fn emit(
         rets.push(r);
     }
     e.asm.span(GLUE).ret(Reg::EFFECT, &rets);
+    let spans = e.spans;
     pb.define_function(f, e.asm).map_err(tape_error)?;
     let program = pb.build_verified().map_err(tape_error)?;
     let bytes = program.program().encode();
@@ -520,5 +549,6 @@ pub(crate) fn emit(
         program,
         bytes,
         instructions,
+        spans,
     })
 }

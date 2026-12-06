@@ -6,7 +6,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::program::version_word;
-use crate::{Builder, CONTRACT, Error, ErrorKind, Program, RunErrorKind, Span, Type, Value};
+use crate::{
+    Builder, CONTRACT, Error, ErrorKind, Program, RunErrorKind, Scratch, Span, Type, Value,
+};
 
 fn builder() -> Builder {
     let mut b = Builder::new();
@@ -426,13 +428,17 @@ fn fuel_bounds_a_run() {
     short.set_fuel(p.instructions() - 1);
     let e = short.run(&at).unwrap_err();
     assert_eq!(e.kind, RunErrorKind::OutOfFuel);
-    // A budget set after a run reaches the parked VM too.
+    // A budget set after a run reaches a reused Scratch too.
     let mut parked = p.clone();
-    assert!(parked.run(&at).is_ok());
+    let mut scratch = Scratch::new();
+    assert!(parked.run_with(&mut scratch, &at).is_ok());
     parked.set_fuel(2);
-    assert_eq!(parked.run(&at).unwrap_err().kind, RunErrorKind::OutOfFuel);
+    assert_eq!(
+        parked.run_with(&mut scratch, &at).unwrap_err().kind,
+        RunErrorKind::OutOfFuel
+    );
     parked.set_fuel(p.instructions());
-    assert!(parked.run(&at).is_ok());
+    assert!(parked.run_with(&mut scratch, &at).is_ok());
 }
 
 #[test]
@@ -532,4 +538,72 @@ fn the_contract_names_the_pinned_libm() {
         (CONTRACT >> 8) & 0xff_ff_ff,
         version_word(execution_tape::math::LIBM_VERSION)
     );
+}
+
+#[test]
+fn program_is_send_sync_and_scratch_reuses_across_programs() {
+    const fn assert_send_sync<T: Send + Sync>() {}
+    const fn assert_send<T: Send>() {}
+    assert_send_sync::<Program>();
+    assert_send::<Scratch>();
+
+    let a = one("age * 2.0", Type::Scalar);
+    let b = one("count + 1", Type::Integer);
+    let mut scratch = Scratch::new();
+    assert_eq!(
+        a.run_with(&mut scratch, &inputs(0.25, 0.0, 3, false))
+            .unwrap(),
+        [Value::Scalar(0.5)]
+    );
+    assert_eq!(
+        a.run_with(&mut scratch, &inputs(0.5, 0.0, 3, false))
+            .unwrap(),
+        [Value::Scalar(1.0)]
+    );
+    // Switching programs on the same scratch installs the new program cleanly.
+    assert_eq!(
+        b.run_with(&mut scratch, &inputs(0.5, 0.0, 3, false))
+            .unwrap(),
+        [Value::Integer(4)]
+    );
+    // Switching back works too.
+    assert_eq!(
+        a.run_with(&mut scratch, &inputs(0.75, 0.0, 3, false))
+            .unwrap(),
+        [Value::Scalar(1.5)]
+    );
+}
+
+#[test]
+fn runtime_traps_pinpoint_sub_expression_spans() {
+    let mut b = builder();
+    let div_src = "1 + 10 / count";
+    let clamp_src = "0.5 * clamp(age, gloss, 1.0)";
+    let ovf_src = "1 + count * 1000000";
+    b.expression(div_src, Type::Integer).unwrap();
+    b.expression(clamp_src, Type::Scalar).unwrap();
+    b.expression(ovf_src, Type::Integer).unwrap();
+    let p = b.build().unwrap();
+
+    let e = p.run(&inputs(0.5, 0.0, 0, false)).unwrap_err();
+    assert_eq!(e.expression, Some(0));
+    assert_eq!(e.kind, RunErrorKind::DivisionByZero);
+    let span = e.span.expect("span recorded");
+    assert_eq!(&div_src[span.start..span.end], "10 / count");
+    assert_eq!(
+        e.to_string(),
+        "expression 0 at 4..14: an integer division by zero"
+    );
+
+    let e = p.run(&inputs(0.5, 2.0, 1, false)).unwrap_err();
+    assert_eq!(e.expression, Some(1));
+    assert_eq!(e.kind, RunErrorKind::ClampBounds);
+    let span = e.span.expect("span recorded");
+    assert_eq!(&clamp_src[span.start..span.end], "clamp(age, gloss, 1.0)");
+
+    let e = p.run(&inputs(0.5, 0.0, 5000, false)).unwrap_err();
+    assert_eq!(e.expression, Some(2));
+    assert_eq!(e.kind, RunErrorKind::Overflow);
+    let span = e.span.expect("span recorded");
+    assert_eq!(&ovf_src[span.start..span.end], "count * 1000000");
 }

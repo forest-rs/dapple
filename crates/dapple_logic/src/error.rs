@@ -142,6 +142,9 @@ pub struct RunError {
     /// The expression that failed, by index, when the failure is one
     /// expression's.
     pub expression: Option<usize>,
+    /// Where in that expression's source the failing operation sits, when
+    /// the failure is one expression's.
+    pub span: Option<Span>,
     /// What happened.
     pub kind: RunErrorKind,
 }
@@ -195,9 +198,16 @@ impl RunErrorKind {
 
 impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.expression {
-            Some(i) => write!(f, "expression {i}: {}", self.kind),
-            None => self.kind.fmt(f),
+        match (self.expression, self.span) {
+            (Some(i), Some(span)) => {
+                write!(
+                    f,
+                    "expression {i} at {}..{}: {}",
+                    span.start, span.end, self.kind
+                )
+            }
+            (Some(i), None) => write!(f, "expression {i}: {}", self.kind),
+            (None, _) => self.kind.fmt(f),
         }
     }
 }

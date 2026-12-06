@@ -576,8 +576,7 @@ dependencies = [
 [[package]]
 name = "execution_graph"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "261f53755a37ef53f96631714e6c3ddccbfaf361802f4147880a914aa80df4a4"
+source = "git+https://github.com/forest-rs/execution?rev=8e690913cb3ebcca26822818d5a39002bfcac64b#8e690913cb3ebcca26822818d5a39002bfcac64b"
 dependencies = [
  "hashbrown",
 ]
@@ -585,7 +584,7 @@ dependencies = [
 [[package]]
 name = "execution_tape"
 version = "0.1.0"
-source = "git+https://github.com/forest-rs/execution?rev=4144fa23bad46845615d408242fd60cd61da4a40#4144fa23bad46845615d408242fd60cd61da4a40"
+source = "git+https://github.com/forest-rs/execution?rev=8e690913cb3ebcca26822818d5a39002bfcac64b#8e690913cb3ebcca26822818d5a39002bfcac64b"
 dependencies = [
  "libm",
 ]

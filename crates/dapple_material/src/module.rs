@@ -715,7 +715,7 @@ impl core::error::Error for ModuleError {}
 /// and its instance path, and of nothing else: [`Args::fingerprint`] stands
 /// for all of them, and an [`InstanceCache`] hands back kept results by
 /// them.
-pub trait Module {
+pub trait Module: Send + Sync {
     /// The public interface.
     fn interface(&self) -> Interface;
 

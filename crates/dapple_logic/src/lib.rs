@@ -8,8 +8,10 @@
 //! number of expressions, each checked against the type its result must
 //! have when it is added. [`Builder::build`] compiles them all into one
 //! pure tape function, inputs in and one result per expression out, with
-//! no host calls, and verifies it. The resulting [`Program`] runs that
-//! function on a parked VM under a fuel budget and returns the values.
+//! no host calls, and verifies it. The resulting [`Program`] is immutable
+//! and `Send + Sync`, and runs on a caller-owned [`Scratch`] (via
+//! [`Program::run_with`]) or a fresh one ([`Program::run`]) under a fuel
+//! budget.
 //!
 //! An expression can also be added on a condition
 //! ([`Builder::expression_when`]): an earlier flag result, and the value it
@@ -122,7 +124,7 @@ mod program;
 mod syntax;
 
 pub use error::{Error, ErrorKind, RunError, RunErrorKind};
-pub use program::{Builder, CONTRACT, Program};
+pub use program::{Builder, CONTRACT, Program, Scratch};
 
 /// Where in an expression's source something is: a byte range.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]

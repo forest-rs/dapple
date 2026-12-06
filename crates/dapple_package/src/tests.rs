@@ -536,10 +536,6 @@ fn fingerprints_cover_a_package_definition_not_only_its_name() {
 
     let outer = Package::from_json(OUTER).expect("reads");
     let around = |inner: CompiledPackage| {
-        #[expect(
-            clippy::arc_with_non_send_sync,
-            reason = "registries hold their modules as `Arc<dyn Module>`"
-        )]
         let inner = Arc::new(inner);
         registry().with(inner).compile(&outer).expect("compiles")
     };

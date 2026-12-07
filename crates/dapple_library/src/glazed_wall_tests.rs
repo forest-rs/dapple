@@ -108,9 +108,9 @@ mod package {
     use alloc::string::String;
     use alloc::vec::Vec;
 
+    use dapple_graph::package::Package;
     use dapple_material::Material;
     use dapple_material::module::{Diagnostics, InstanceCache, Module, ModuleError};
-    use dapple_package::Package;
 
     use super::*;
     use crate::packages::{GLAZED_BRICK_WALL, registry};

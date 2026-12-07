@@ -19,7 +19,10 @@
 //! - **mip policy**: the [`ReductionPolicy`] its levels were built with,
 //!   checked against its type.
 
+use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::fmt;
 
 use dapple_field::program::Fingerprint;
@@ -106,6 +109,32 @@ impl ResourceHost for NoResources {
     fn resolve(&self, reference: &ResourceRef) -> Result<Resolved, ResourceError> {
         Err(ResourceError::NotFound(reference.clone()))
     }
+}
+
+impl<H: ResourceHost + ?Sized> ResourceHost for &H {
+    fn resolve(&self, reference: &ResourceRef) -> Result<Resolved, ResourceError> {
+        (**self).resolve(reference)
+    }
+}
+
+impl<H: ResourceHost + ?Sized> ResourceHost for Box<H> {
+    fn resolve(&self, reference: &ResourceRef) -> Result<Resolved, ResourceError> {
+        (**self).resolve(reference)
+    }
+}
+
+impl<H: ResourceHost + ?Sized> ResourceHost for Arc<H> {
+    fn resolve(&self, reference: &ResourceRef) -> Result<Resolved, ResourceError> {
+        (**self).resolve(reference)
+    }
+}
+
+/// The words that describe what a resolved resource contributes to an
+/// instance fingerprint or cache key: its content fingerprint, how it is
+/// sampled and how its levels were reduced.
+#[must_use]
+pub fn fingerprint_words(resolved: &Resolved) -> Vec<u64> {
+    crate::module::resource_words(resolved)
 }
 
 /// Checks `resolved` against `request`.

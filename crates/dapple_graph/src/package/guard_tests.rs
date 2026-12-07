@@ -19,10 +19,10 @@ use dapple_material::resource::NoResources;
 use dapple_material::{Channel, Material, Param};
 use glam::Vec3;
 
-use crate::compile::{LOGIC, LOGIC_GUARDS};
-use crate::source::{BodyOutput, InputBinding, OutputRef, ParamBinding, Select};
-use crate::tests::{Dirt, Paint, grid};
-use crate::{Capability, Package, PackageError, Registry};
+use super::compile::{LOGIC, LOGIC_GUARDS};
+use super::source::{BodyOutput, InputBinding, OutputRef, ParamBinding, Select};
+use super::tests::{Dirt, Paint, grid};
+use super::{Capability, Package, PackageError, Registry};
 
 /// Greens a material: a layer like moss, with inputs to pass through.
 struct Stain;
@@ -93,7 +93,7 @@ fn registry() -> Registry {
 /// Paint or bare, chosen by `painted`; dirt over it when `dirt > 0.0`;
 /// moss over that when `moss > 0.0`. Both layers are optional: where one
 /// does not run, its `otherwise` passes its base through.
-const LAYERS: &str = r#"{
+pub(super) const LAYERS: &str = r#"{
   "format": "dapple.package",
   "version": 1,
   "interface": {
@@ -440,8 +440,8 @@ fn reading_a_step_that_might_not_have_run_is_refused() {
         ),
         "{e}"
     );
-    // Texts are compared, not meanings: another spelling of the same
-    // condition is another condition.
+    // Texts are compared by parsed AST, not algebraic meaning: another
+    // spelling with different structure is another condition...
     let mut p = layers();
     p.body.steps[2].otherwise.clear();
     p.body.steps[3].when = Some("0.0 < dirt".into());
@@ -449,6 +449,42 @@ fn reading_a_step_that_might_not_have_run_is_refused() {
         skipped(compile(&p)),
         PackageError::MaybeSkipped { reads, .. } if reads == "dirt"
     ));
+    // ...while whitespace, redundant parentheses, and equivalent literal
+    // spellings normalize to the same condition.
+    let mut p = layers();
+    p.body.steps[2].otherwise.clear();
+    p.body.steps[3].when = Some(" ( dirt>0 ) ".into());
+    p.body.steps[3].otherwise.clear();
+    p.body.outputs.insert(
+        "material".into(),
+        BodyOutput::Select {
+            select: alloc::boxed::Box::new(Select {
+                when: "dirt>0.0".into(),
+                then: BodyOutput::Output(OutputRef {
+                    step: "moss".into(),
+                    output: "material".into(),
+                }),
+                otherwise: BodyOutput::Select {
+                    select: alloc::boxed::Box::new(Select {
+                        when: "(painted)".into(),
+                        then: BodyOutput::Output(OutputRef {
+                            step: "paint".into(),
+                            output: "material".into(),
+                        }),
+                        otherwise: BodyOutput::Output(OutputRef {
+                            step: "bare".into(),
+                            output: "material".into(),
+                        }),
+                    }),
+                },
+            }),
+        },
+    );
+    assert_eq!(compile(&p), Ok(()));
+    let compiled = registry().compile(&p).expect("compiles");
+    // `painted` / `(painted)` share one slot; `dirt > 0.0` / ` ( dirt>0 ) ` /
+    // `dirt>0.0` share one slot; plus moss's derived `amount` = 3 expressions.
+    assert_eq!(compiled.logic().expect("logic").outputs().len(), 3);
     // A select's branches are read under their own sides of its condition:
     // `then` may not read the `unless` step, nor `else` the `when` one.
     let mut p = layers();

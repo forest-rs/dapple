@@ -22,7 +22,7 @@ combine them, and parameterized modules that build them.
 - **Modules.** A `Module` publishes an `Interface`: typed parameters with
   units, ranges and defaults; material, map and host-resolved resource
   inputs; named outputs; a versioned `ModuleId`. Names are borrowed for
-  native modules and owned for modules loaded as data (`dapple_package`).
+  native modules and owned for modules loaded as data (`dapple_graph::package`).
   `Context::instantiate` checks bindings, derives seeds from the instance path, and records every
   operation's report against the instance that made it.
 - **Lowering.** `lower::maps` turns a material into `dapple_encode`'s maps

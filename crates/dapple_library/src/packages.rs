@@ -5,7 +5,7 @@
 //! written against them.
 //!
 //! [`registry`] offers every module in [`crate::modules`] to
-//! [`dapple_package`] packages. [`VARNISHED_BOARD`] is
+//! [`dapple_graph::package`] packages. [`VARNISHED_BOARD`] is
 //! [`crate::modules::VarnishedBoard`] written as a package: the same
 //! modules under the same instance names, so it realizes the same bits as
 //! the native module, and, like it, makes its traffic patches and wear only
@@ -17,7 +17,7 @@
 
 use alloc::sync::Arc;
 
-use dapple_package::Registry;
+use dapple_graph::package::Registry;
 
 use crate::modules::{
     AshlarLimestone, Beech, Birch, ByExample, CeramicBody, Copper, EdgeWear, Efflorescence, Finish,
@@ -58,7 +58,7 @@ pub const PACKAGES: &[&str] = &[
     GLAZED_BRICK_WALL,
 ];
 
-/// An engine offering this crate's modules and `dapple_package`'s own
+/// An engine offering this crate's modules and `dapple_graph::package`'s own
 /// capabilities.
 #[must_use]
 pub fn registry() -> Registry {

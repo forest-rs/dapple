@@ -20,7 +20,6 @@ dapple_encode.workspace = true
 dapple_graph.workspace = true
 dapple_logic.workspace = true
 dapple_material.workspace = true
-dapple_package.workspace = true
 dapple_raster.workspace = true
 execution_graph.workspace = true
 footfall = { features = ["runtime"], workspace = true }

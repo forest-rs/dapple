@@ -11,10 +11,10 @@ publish = false
 [dependencies]
 dapple_export = { features = ["std"], workspace = true }
 dapple_field.workspace = true
+dapple_graph.workspace = true
 dapple_lab.workspace = true
 dapple_library.workspace = true
 dapple_material.workspace = true
-dapple_package.workspace = true
 glam.workspace = true
 serde_json.workspace = true
 

@@ -44,6 +44,7 @@ use std::path::{Path, PathBuf};
 use dapple_encode::PackSettings;
 use dapple_export::{Settings, Source};
 use dapple_field::{Edge, Value};
+use dapple_graph::package::Package;
 use dapple_lab::report::Report;
 use dapple_library::glazed_brick::{METAL, PAINT, PATINA, RUST};
 use dapple_library::modules::calibration::COPPER_F0;
@@ -51,7 +52,6 @@ use dapple_library::packages::{self, PAINTED_STEEL, RUSTED_STEEL, WEATHERED_COPP
 use dapple_material::module::Context;
 use dapple_material::resource::NoResources;
 use dapple_material::{Aux, ChannelId, Grid, Material, Param};
-use dapple_package::Package;
 use glam::{Vec2, Vec3};
 
 const SIZE: u32 = 2048;

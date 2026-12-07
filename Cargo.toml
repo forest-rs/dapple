@@ -14,7 +14,6 @@ members = [
     "crates/dapple_library",
     "crates/dapple_logic",
     "crates/dapple_material",
-    "crates/dapple_package",
     "crates/dapple_raster",
     "examples/field_gallery",
     "examples/glazed_brick",
@@ -105,7 +104,6 @@ dapple_lab = { path = "crates/dapple_lab" }
 dapple_library = { path = "crates/dapple_library" }
 dapple_logic = { path = "crates/dapple_logic" }
 dapple_material = { path = "crates/dapple_material" }
-dapple_package = { path = "crates/dapple_package" }
 dapple_raster = { path = "crates/dapple_raster" }
 # Pinned to one forest-rs/execution main commit so `execution_graph` and
 # `execution_tape` stay aligned on the same revision (with `NodeOutcome<V, E>`,

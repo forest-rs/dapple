@@ -105,6 +105,15 @@
 //!   and `key` (the node's tile space: a number assigned when the node is
 //!   added, never reused, which also keys its tiles).
 //!   Nested in `dapple_graph.run`; a node that fails still closes its scope.
+//! - `dapple_graph.package_run`: one [`package::PackageSession::run`] or
+//!   [`package::CompiledPackage`] build, with argument `steps`.
+//! - `dapple_graph.package_logic`: execution of a package's compiled
+//!   `dapple_logic` program, with argument `expressions`, nested in
+//!   `dapple_graph.package_run`.
+//! - `dapple_graph.package_step`: execution of one active package step
+//!   module (never emitted for skipped or cut-off steps), with argument
+//!   `index` (and `dapple_graph.package_step_name` event naming the step),
+//!   nested in `dapple_graph.package_run`.
 //!
 //! Counters (counts), each added once at the end of a run from that run's
 //! [`TileReport`], including a run that fails, and named for its field:
@@ -185,6 +194,7 @@ use glam::Vec2;
 
 mod changes;
 mod observe;
+pub mod package;
 mod recipe;
 mod tiles;
 

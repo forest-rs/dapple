@@ -123,6 +123,14 @@ pub(crate) struct Typed {
     pub(crate) span: Span,
 }
 
+impl Typed {
+    /// Structural equality of two typed trees, ignoring source spans and
+    /// comparing scalar literals by their IEEE 754 bit pattern.
+    pub(crate) fn same_tree(&self, other: &Self) -> bool {
+        self.ty == other.ty && self.node.same_node(&other.node)
+    }
+}
+
 /// What a typed node computes. Operand types are their nodes' `ty`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Node {
@@ -137,6 +145,30 @@ pub(crate) enum Node {
     /// `cond ? then : otherwise`
     Cond(Box<Typed>, Box<Typed>, Box<Typed>),
     Call(Function, Vec<Typed>),
+}
+
+impl Node {
+    fn same_node(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Scalar(a), Self::Scalar(b)) => a.to_bits() == b.to_bits(),
+            (Self::Integer(a), Self::Integer(b)) => a == b,
+            (Self::Flag(a), Self::Flag(b)) => a == b,
+            (Self::Input(a), Self::Input(b)) => a == b,
+            (Self::Unary(op1, a1), Self::Unary(op2, a2)) => op1 == op2 && a1.same_tree(a2),
+            (Self::Binary(op1, a1, b1), Self::Binary(op2, a2, b2)) => {
+                op1 == op2 && a1.same_tree(a2) && b1.same_tree(b2)
+            }
+            (Self::Cond(c1, a1, b1), Self::Cond(c2, a2, b2)) => {
+                c1.same_tree(c2) && a1.same_tree(a2) && b1.same_tree(b2)
+            }
+            (Self::Call(f1, args1), Self::Call(f2, args2)) => {
+                f1 == f2
+                    && args1.len() == args2.len()
+                    && args1.iter().zip(args2).all(|(x, y)| x.same_tree(y))
+            }
+            _ => false,
+        }
+    }
 }
 
 /// The inputs an expression can name.

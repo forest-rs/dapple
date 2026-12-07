@@ -657,10 +657,9 @@ starts.
 |---|---|---|
 | `dapple_field` | Field IR, domains, footprints, intervals, the evaluator, the noise/cellular/pattern op set | yes |
 | `dapple_raster` | Tiled rasters, raster ops, kernels and footprints | yes |
-| `dapple_graph` | Material graph value, typed ports, validation, compilation onto `execution_graph`, tile invalidation, tile budgets, tile reports | yes |
-| `dapple_material` | Material values (OpenPBR bindings, auxiliary channels), the four material operations and their reports, programs over materials, modules, resources | yes |
-| `dapple_package` | Portable material packages: the versioned JSON source of module interfaces, graph bodies and presets, compiled against an engine's modules and capabilities | yes |
-| `dapple_logic` | Typed scalar, integer and flag expressions over named inputs, compiled to one verified `execution_tape` program and evaluated bit for bit as Rust's `f32` arithmetic and `libm` | yes |
+| `dapple_graph` | Unified incremental execution on `execution_graph`: field/raster `MaterialGraph` (typed ports, tile invalidation, tile budgets, tile reports) and portable material packages (`package`: JSON source, `CompiledPackage`, `PackageSession` with dynamic conditional reads, early cutoff, inspection and `footfall` scopes) | yes |
+| `dapple_material` | Material values (OpenPBR bindings, auxiliary channels), the four material operations and their reports, programs over materials, thread-safe modules (`Send + Sync`), resources | yes |
+| `dapple_logic` | Typed scalar, integer and flag expressions over named inputs, compiled to one immutable `Send + Sync` verified `execution_tape` program run on caller-owned `Scratch` with per-op trap spans, bit for bit as Rust's `f32` arithmetic and `libm` | yes |
 | `dapple_encode` | Per-type mip builders, specular AA, packing profiles; PNG/EXR/KTX2 writing and the `ctt` compressor behind `std` | core yes |
 | `dapple_imaging` | Imaging scenes → coverage fields | yes |
 | `dapple_exedra` | `Chart` domain: rasterized chart layouts, seam gutters | yes |
@@ -685,7 +684,7 @@ leaf-only `dapple` facade crate.
   revision until a release carries its `f32` math intrinsics;
 - `imaging` and `kurbo`, in `dapple_imaging` only;
 - `ctt`, `png` and similar, only in `dapple_encode`'s std features;
-- `serde` and `serde_json` (alloc only), in `dapple_package` for the package format
+- `serde` and `serde_json` (alloc only), in `dapple_graph` for the package format
   and `dapple_export` for the manifest and glTF.
 
 No image-processing framework dependency: the raster ops are ours, because
@@ -1228,7 +1227,7 @@ meaning.
   percentiles, mean chroma and band energies at four scales. The wall
   needed a `glaze_roughness` parameter: a roughness target nothing public
   could reach was the finding.
-- **Portable packages** (`dapple_package`): a material module as data.
+- **Portable packages** (`dapple_graph::package`): a material module as data.
   The editable source (`Package`, JSON with a `format` and a `version`)
   holds the interface (parameters with units and ranges, material, map
   and resource inputs, outputs with semantics: the channels a material
@@ -1255,7 +1254,7 @@ meaning.
   checked then) and run once per instance before its steps; the values
   bind like literals, so instance keys hold their bits. They equal the
   same expressions written in Rust over `libm`, bit for bit.
-- **Guarded steps** (`dapple_package`, `dapple.logic` version 2): a step
+- **Guarded steps** (`dapple_graph::package`, `dapple.logic` version 2): a step
   can say "only do me when": `"when": "moss > 0.0"`, or `"unless"`. The
   recipe is still a fixed list of steps; some are conditional. A step
   whose guard does not hold is not instantiated, costs nothing and leaves

@@ -50,6 +50,7 @@ use std::time::Instant;
 
 use dapple_export::{Exported, Settings, Source};
 use dapple_field::Edge;
+use dapple_graph::package::{Package, Preset};
 use dapple_lab::report::Report;
 use dapple_library::packages::{self, PACKAGES};
 use dapple_material::module::{
@@ -57,7 +58,6 @@ use dapple_material::module::{
 };
 use dapple_material::resource::NoResources;
 use dapple_material::{Grid, Material};
-use dapple_package::{Package, Preset};
 use glam::Vec2;
 use serde_json::{Value, json};
 

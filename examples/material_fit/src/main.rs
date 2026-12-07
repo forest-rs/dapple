@@ -23,12 +23,13 @@
 //!
 //! Each fit writes its report in the lab format (`*-fit.json`),
 //! before-and-after previews, and the fitted parameters as a preset
-//! document (`*-preset.json`, `dapple_package`), which is read back and
+//! document (`*-preset.json`, `dapple_graph::package`), which is read back and
 //! checked to rebuild the fitted material bit for bit.
 
 use std::path::{Path, PathBuf};
 
 use dapple_field::Value;
+use dapple_graph::package::{Preset, PresetSet};
 use dapple_lab::fit::{Cmaes, Dimension, Space, Target, fit};
 use dapple_lab::material::unit_tile;
 use dapple_lab::measure::{band_energies, delta_e, lab};
@@ -38,7 +39,6 @@ use dapple_library::modules::{GlazedBrickWall, Stone};
 use dapple_material::module::{Bind, Context, Module, ParamValue};
 use dapple_material::resource::NoResources;
 use dapple_material::{Aux, ChannelId, Material, Param};
-use dapple_package::{Preset, PresetSet};
 use dapple_raster::{DistanceTransform, RasterOp, percentiles};
 use glam::Vec3;
 

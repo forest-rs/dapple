@@ -12,10 +12,10 @@ publish = false
 dapple_encode.workspace = true
 dapple_export = { features = ["std"], workspace = true }
 dapple_field.workspace = true
+dapple_graph.workspace = true
 dapple_lab.workspace = true
 dapple_library.workspace = true
 dapple_material.workspace = true
-dapple_package.workspace = true
 glam.workspace = true
 png.workspace = true
 

@@ -28,7 +28,7 @@
 //!   plate, calibrated to tabulated F0, that tarnish and grow verdigris,
 //!   rust, or take paint that chips and rusts beneath.
 //! - [`packages`]: those modules offered to portable packages
-//!   (`dapple_package`), and the varnished board and the weathered metals
+//!   (`dapple_graph::package`), and the varnished board and the weathered metals
 //!   written as packages with presets.
 
 #![no_std]

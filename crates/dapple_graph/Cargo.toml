@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Incremental material graphs for dapple on execution_graph: field and raster nodes, parameter edits that re-run only their dependents"
+description = "Incremental material and package graphs for dapple on execution_graph: field, raster, logic and module nodes with early cutoff, tile invalidation and inspection"
 readme = "README.md"
 keywords = ["procedural", "texture", "incremental", "no_std"]
 categories = ["graphics", "no-std"]
@@ -13,22 +13,24 @@ categories = ["graphics", "no-std"]
 [dependencies]
 dapple_encode.workspace = true
 dapple_field.workspace = true
+dapple_logic.workspace = true
+dapple_material.workspace = true
 dapple_raster.workspace = true
 execution_graph.workspace = true
 footfall.workspace = true
 glam.workspace = true
 invalidation.workspace = true
 libm.workspace = true
-serde = { optional = true, workspace = true }
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 footfall = { features = ["runtime"], workspace = true }
 
 [features]
 default = []
-# Serialize recipes and node parameters.
+# Serialize low-level `Recipe`s and node parameters.
 serde = [
-    "dep:serde",
     "dapple_encode/serde",
     "dapple_field/serde",
     "dapple_raster/serde",

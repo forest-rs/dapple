@@ -7,11 +7,12 @@
 //! # Guarded steps
 //!
 //! A step with a `when` runs only where that flag expression holds; one
-//! with an `unless`, only where it does not ([`crate::source::Step`]). Each
-//! is a **guard**: a condition's text and the value it must have. Two
-//! guards of the same text are the same condition (the text is compiled
-//! once, and every instance computes it once, before its steps), so a
-//! `when` and an `unless` of the same text are its two sides.
+//! with an `unless`, only where it does not ([`super::source::Step`]). Each
+//! is a **guard**: a condition's parsed expression and the value it must
+//! have. Two guards with structurally identical typed expressions (ignoring
+//! whitespace and redundant parentheses) are the same condition (compiled
+//! once, and computed once per instance before its steps), so a `when` and
+//! an `unless` of the same condition are its two sides.
 //!
 //! Compiling proves that nothing reads an output that might not exist. A
 //! binding is read under the guards known to hold where it is read:
@@ -26,10 +27,10 @@
 //! A guarded step's output can be read where its guard is among those, or
 //! anywhere if the step's `otherwise` gives that output; anything else is
 //! [`PackageError::MaybeSkipped`]. That is the whole rule: it compares
-//! texts, never what they mean, so `moss > 0.0` and `0.0 < moss` are two
-//! conditions, and an author who wants one writes one. It is sound because
-//! a condition is a pure function of the package's arguments, computed once
-//! per instance.
+//! parsed syntax trees, never algebraic equivalence, so `moss > 0.0` and
+//! `0.0 < moss` are two conditions, whereas `moss > 0.0` and `(moss>0.0)`
+//! are one. It is sound because a condition is a pure function of the
+//! package's arguments, computed once per instance.
 //!
 //! Conditions themselves always run. A guarded step's parameter
 //! expressions run only where it does
@@ -45,20 +46,22 @@ use core::fmt;
 
 use dapple_field::hash::hash;
 use dapple_field::scoped::name_word;
-use dapple_logic::{Builder as LogicBuilder, Program, Type, Value};
+use dapple_logic::{Builder as LogicBuilder, Program, Scratch, Type, Value};
 use dapple_material::module::{
-    Args, Bind, Context, Input, InputKind, Interface, Module, ModuleError, ModuleErrorKind,
-    ModuleId, Output, OutputDecl, OutputKind, Outputs, ParamKind, ParamValue,
+    Args, Bind, Context, InputKind, Interface, Module, ModuleError, ModuleErrorKind, ModuleId,
+    OutputDecl, OutputKind, Outputs, ParamKind, ParamValue,
 };
-use dapple_material::{ChannelId, Tiling};
+use dapple_material::resource::{NoResources, ResourceHost};
+use dapple_material::{ChannelId, Grid, Tiling};
 
-use crate::PackageError;
-use crate::source::{
+use super::PackageError;
+use super::session::PackageSession;
+use super::source::{
     BodyOutput, Capability, InputBinding, ModuleRef, OutputRef, Package, ParamBinding, Preset,
     Select, Step, unique,
 };
 
-/// Module-graph bodies ([`crate::source::Body`]).
+/// Module-graph bodies ([`super::source::Body`]).
 pub const GRAPH: &str = "dapple.graph";
 /// Host-resolved resource inputs.
 pub const RESOURCES: &str = "dapple.resources";
@@ -66,9 +69,9 @@ pub const RESOURCES: &str = "dapple.resources";
 pub const SEMANTICS: &str = "dapple.semantics";
 /// Expression bindings ([`ParamBinding::Expr`]), in the language of
 /// [`dapple_logic`], at version 1; and, at version 2, guarded steps
-/// ([`crate::source::Step::when`], [`crate::source::Step::unless`],
-/// [`crate::source::Step::otherwise`]) and selects
-/// ([`crate::source::Select`]).
+/// ([`super::source::Step::when`], [`super::source::Step::unless`],
+/// [`super::source::Step::otherwise`]) and selects
+/// ([`super::source::Select`]).
 pub const LOGIC: &str = "dapple.logic";
 /// The version of [`LOGIC`] that guards and selects need.
 pub const LOGIC_GUARDS: u32 = 2;
@@ -189,11 +192,15 @@ impl Registry {
 }
 
 #[derive(Clone, Debug)]
-enum Arg {
+pub(super) enum Arg {
     Value(ParamValue),
     Param(String),
-    /// The program's result of this index.
-    Derived(usize),
+    /// A derived value: the program's deduplicated output `slot` and its
+    /// index in `Logic::usages`.
+    Derived {
+        slot: usize,
+        usage: usize,
+    },
 }
 
 /// The type an expression has where it binds or reads a parameter of
@@ -207,92 +214,137 @@ const fn logic_type(kind: ParamKind) -> Option<Type> {
     }
 }
 
-/// One of the program's expressions: where it is used, and what for.
+/// Failure attribution for one deduplicated output slot in
+/// [`dapple_logic::Program`].
+///
+/// Several usage sites (for example, a derived flag parameter and a guard over
+/// the same expression) may share one program slot. A VM trap while evaluating
+/// that slot attributes to the first usage that introduced it.
 #[derive(Clone, Debug)]
-struct Expression {
-    /// The step it belongs to; empty for a package output's select.
-    step: String,
-    /// What it is named by in a failure: `"<parameter> = <source>"`,
-    /// `"when = <source>"`, `"<input> = select when <source>"`.
-    label: String,
-    /// For a parameter binding, the parameter's kind and the step's index;
-    /// `None` for a condition.
-    binds: Option<(ParamKind, usize)>,
+pub(super) struct ExpressionSlot {
+    /// The step of the first usage that created this slot; empty for a
+    /// package output's `select`.
+    pub(super) step: String,
+    /// Failure label of the first usage that created this slot.
+    pub(super) label: String,
+}
+
+/// Internal classification of one expression usage site.
+#[derive(Clone, Debug)]
+pub(super) enum UsageRole {
+    /// Derives parameter `param` of `kind` on `step_index`.
+    DerivedParam {
+        param: String,
+        kind: ParamKind,
+        step_index: usize,
+    },
+    /// Guards `step_index` (`when` when `holds` is `true`, `unless` when
+    /// `false`).
+    StepGuard { holds: bool },
+    /// Chooses between branches of a `select` on `target` (a step input, a
+    /// step `otherwise`, or a package output when `step` is empty).
+    SelectCondition { target: String },
+}
+
+impl UsageRole {
+    pub(super) fn as_public(&self) -> ExpressionRole<'_> {
+        match self {
+            Self::DerivedParam { param, .. } => ExpressionRole::DerivedParam { param },
+            Self::StepGuard { holds } => ExpressionRole::StepGuard { holds: *holds },
+            Self::SelectCondition { target } => ExpressionRole::SelectCondition { target },
+        }
+    }
+}
+
+/// One usage site of a compiled `dapple_logic` expression slot.
+#[derive(Clone, Debug)]
+pub(super) struct ExpressionUsage {
+    /// Deduplicated output slot in [`Logic::program`].
+    pub(super) slot: usize,
+    /// The step it belongs to; empty for a package output's `select`.
+    pub(super) step: String,
+    /// What it is named by in failures and inspection: `"<parameter> = <source>"`,
+    /// `"when = <source>"`, `"unless = <source>"`, or
+    /// `"<target> = select when <source>"`.
+    pub(super) label: String,
+    /// Source text as written at this usage site.
+    pub(super) source: String,
+    /// How this usage consumes [`Self::slot`].
+    pub(super) role: UsageRole,
 }
 
 /// A package's expressions, compiled into one program.
 #[derive(Clone, Debug)]
-struct Logic {
-    program: Program,
+pub(super) struct Logic {
+    pub(super) program: Program,
     /// The package parameters the program reads, in argument order.
-    inputs: Vec<String>,
-    /// Each result's expression, in the program's result order.
-    expressions: Vec<Expression>,
+    pub(super) inputs: Vec<String>,
+    /// One entry per deduplicated output slot in `program`.
+    pub(super) slots: Vec<ExpressionSlot>,
+    /// Every expression usage site in the package, referencing its `slot`.
+    pub(super) usages: Vec<ExpressionUsage>,
+}
+
+fn failure_at(root_path: &str, step: &str, label: &str, reason: &'static str) -> ModuleError {
+    ModuleError {
+        path: match (root_path.is_empty(), step.is_empty()) {
+            (_, true) => root_path.into(),
+            (true, false) => step.into(),
+            (false, false) => format!("{root_path}/{step}"),
+        },
+        kind: Box::new(ModuleErrorKind::InvalidParam {
+            name: label.into(),
+            reason,
+        }),
+    }
 }
 
 impl Logic {
-    fn failure(&self, cx: &Context<'_>, i: usize, reason: &'static str) -> ModuleError {
-        let e = &self.expressions[i];
-        ModuleError {
-            path: match (cx.path().is_empty(), e.step.is_empty()) {
-                (_, true) => cx.path().into(),
-                (true, false) => e.step.clone(),
-                (false, false) => format!("{}/{}", cx.path(), e.step),
-            },
-            kind: Box::new(ModuleErrorKind::InvalidParam {
-                name: e.label.clone(),
-                reason,
-            }),
-        }
+    fn slot_failure(&self, root_path: &str, slot: usize, reason: &'static str) -> ModuleError {
+        let s = &self.slots[slot];
+        failure_at(root_path, &s.step, &s.label, reason)
     }
 
-    /// Every result under `args`.
-    fn run(&self, cx: &Context<'_>, args: &Args) -> Result<Vec<Value>, ModuleError> {
-        // The inputs are the interface's scalars, integers and flags, and
-        // the context has checked `args` against the interface.
-        let inputs: Vec<Value> = self
-            .inputs
+    /// Runs the logic program on `inputs` using `scratch` and checks that
+    /// every derived parameter of an active step fits its declared range.
+    pub(super) fn evaluate(
+        &self,
+        root_path: &str,
+        scratch: &mut Scratch,
+        inputs: &[Value],
+        steps: &[CompiledStep],
+    ) -> Result<Vec<Value>, ModuleError> {
+        let values = self
+            .program
+            .run_with(scratch, inputs)
+            .map_err(|e| match e.expression {
+                Some(i) => self.slot_failure(root_path, i, e.kind.reason()),
+                None => ModuleError::body(ModuleErrorKind::Body(e.kind.reason())),
+            })?;
+        let runs: Vec<bool> = steps
             .iter()
-            .filter_map(|n| match args.param(n) {
-                ParamValue::Scalar(v) => Some(Value::Scalar(v)),
-                ParamValue::Integer(v) => Some(Value::Integer(v)),
-                ParamValue::Flag(v) => Some(Value::Flag(v)),
-                ParamValue::Color(_) | ParamValue::Seed(_) => None,
+            .map(|s| {
+                s.guard
+                    .as_ref()
+                    .is_none_or(|g| matches!(values[g.result], Value::Flag(v) if v == g.holds))
             })
             .collect();
-        self.program.run(&inputs).map_err(|e| match e.expression {
-            Some(i) => self.failure(cx, i, e.kind.reason()),
-            None => ModuleError::body(ModuleErrorKind::Body(e.kind.reason())),
-        })
-    }
-
-    /// The results as parameter values, each that binds a parameter of a
-    /// step that runs checked against that parameter. The others are
-    /// placeholders nothing reads.
-    fn derive(
-        &self,
-        cx: &Context<'_>,
-        values: &[Value],
-        runs: &[bool],
-    ) -> Result<Vec<ParamValue>, ModuleError> {
-        values
-            .iter()
-            .zip(&self.expressions)
-            .enumerate()
-            .map(|(i, (v, e))| {
-                let v = match *v {
+        for usage in &self.usages {
+            if let UsageRole::DerivedParam {
+                kind, step_index, ..
+            } = usage.role
+                && runs[step_index]
+            {
+                let pv = match values[usage.slot] {
                     Value::Scalar(x) => ParamValue::Scalar(x),
                     Value::Integer(x) => ParamValue::Integer(x),
                     Value::Flag(x) => ParamValue::Flag(x),
                 };
-                if let Some((kind, step)) = e.binds
-                    && runs[step]
-                {
-                    v.fits(kind).map_err(|reason| self.failure(cx, i, reason))?;
-                }
-                Ok(v)
-            })
-            .collect()
+                pv.fits(kind)
+                    .map_err(|reason| failure_at(root_path, &usage.step, &usage.label, reason))?;
+            }
+        }
+        Ok(values)
     }
 }
 
@@ -302,9 +354,8 @@ impl Logic {
 struct Draft<'a> {
     interface: &'a Interface,
     builder: Option<(LogicBuilder, Vec<String>)>,
-    expressions: Vec<Expression>,
-    /// Each condition's text and result, so a text is compiled once.
-    conditions: Vec<(String, usize)>,
+    slots: Vec<ExpressionSlot>,
+    usages: Vec<ExpressionUsage>,
 }
 
 impl Draft<'_> {
@@ -325,29 +376,94 @@ impl Draft<'_> {
         Ok(&mut self.builder.as_mut().expect("begun").0)
     }
 
-    /// The result of condition `source`, compiled on its first use, by the
-    /// binding `name` of `step` (empty for a package output).
+    /// Registers a condition usage (`when`, `unless`, or `select`), deduplicating
+    /// its compiled `dapple_logic::Program` slot by parsed and type-checked
+    /// syntax tree while always recording a distinct usage entry.
+    ///
+    /// Returns `(slot, usage_index)`.
     fn condition(
         &mut self,
         step: &str,
         name: &str,
         label: String,
         source: &str,
-    ) -> Result<usize, PackageError> {
-        if let Some((_, i)) = self.conditions.iter().find(|(s, _)| s == source) {
-            return Ok(*i);
-        }
-        let i = self
+        role: UsageRole,
+    ) -> Result<(usize, usize), PackageError> {
+        let (slot, added) = self
             .builder()?
-            .expression(source, Type::Flag)
+            .expression_unique(source, Type::Flag)
             .map_err(|error| expression_error(step, name, source, error))?;
-        self.expressions.push(Expression {
+        if added {
+            self.slots.push(ExpressionSlot {
+                step: step.into(),
+                label: label.clone(),
+            });
+        }
+        let usage = self.usages.len();
+        self.usages.push(ExpressionUsage {
+            slot,
             step: step.into(),
             label,
-            binds: None,
+            source: source.into(),
+            role,
         });
-        self.conditions.push((source.into(), i));
-        Ok(i)
+        Ok((slot, usage))
+    }
+
+    /// Registers a derived parameter expression usage. Unguarded parameters
+    /// share a deduplicated slot with any structurally identical unconditioned
+    /// expression of the same type; guarded parameters remain conditioned on
+    /// their step's guard so they never evaluate or trap when the step is
+    /// skipped.
+    ///
+    /// Returns `(slot, usage_index)`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal helper recording every field of a derived parameter usage"
+    )]
+    fn derived_param(
+        &mut self,
+        step: &str,
+        step_index: usize,
+        param: &str,
+        kind: ParamKind,
+        ty: Type,
+        source: &str,
+        guard: Option<&Guard>,
+    ) -> Result<(usize, usize), PackageError> {
+        let label = format!("{param} = {source}");
+        let (slot, added) = match guard {
+            None => self
+                .builder()?
+                .expression_unique(source, ty)
+                .map_err(|error| expression_error(step, param, source, error))?,
+            // Computed only where the step runs.
+            Some(g) => (
+                self.builder()?
+                    .expression_when(source, ty, g.result, g.holds)
+                    .map_err(|error| expression_error(step, param, source, error))?,
+                true,
+            ),
+        };
+        if added {
+            self.slots.push(ExpressionSlot {
+                step: step.into(),
+                label: label.clone(),
+            });
+        }
+        let usage = self.usages.len();
+        self.usages.push(ExpressionUsage {
+            slot,
+            step: step.into(),
+            label,
+            source: source.into(),
+            role: UsageRole::DerivedParam {
+                param: param.into(),
+                kind,
+                step_index,
+            },
+        });
+        Ok((slot, usage))
     }
 
     fn finish(self) -> Result<Option<Logic>, PackageError> {
@@ -357,7 +473,8 @@ impl Draft<'_> {
         Ok(Some(Logic {
             program: builder.build().map_err(PackageError::Logic)?,
             inputs,
-            expressions: self.expressions,
+            slots: self.slots,
+            usages: self.usages,
         }))
     }
 }
@@ -376,18 +493,19 @@ fn expression_error(
     }
 }
 
-/// A step's guard: a condition's result, the value it must have, and its
-/// text, for messages.
+/// A step's guard: a condition's result slot, its usage entry, the value it
+/// must have, and its text, for messages.
 #[derive(Clone, Debug)]
-struct Guard {
-    result: usize,
-    holds: bool,
-    source: String,
+pub(super) struct Guard {
+    pub(super) result: usize,
+    pub(super) usage: usize,
+    pub(super) holds: bool,
+    pub(super) source: String,
 }
 
 /// Where a value comes from, resolved.
 #[derive(Clone, Debug)]
-enum Source {
+pub(super) enum Source {
     /// An earlier step's output (or, where the step did not run, what its
     /// `otherwise` gives).
     Step(usize, String),
@@ -396,29 +514,182 @@ enum Source {
     /// `then` where the condition result is `true`, `otherwise` where not.
     Select {
         condition: usize,
+        usage: usize,
         then: Box<Self>,
         otherwise: Box<Self>,
     },
 }
 
 #[derive(Clone)]
-struct CompiledStep {
-    name: String,
-    id: ModuleId,
-    module: Arc<dyn Module>,
-    guard: Option<Guard>,
-    params: Vec<(String, Arg)>,
-    inputs: Vec<(String, Source)>,
+pub(super) struct CompiledStep {
+    pub(super) name: String,
+    pub(super) id: ModuleId,
+    pub(super) module: Arc<dyn Module>,
+    pub(super) guard: Option<Guard>,
+    pub(super) params: Vec<(String, Arg)>,
+    pub(super) inputs: Vec<(String, Source)>,
     /// Where the step does not run: its outputs that pass an input through.
-    otherwise: Vec<(String, Source)>,
+    pub(super) otherwise: Vec<(String, Source)>,
 }
 
 #[derive(Clone, Debug)]
-struct CompiledOutput {
-    name: String,
-    source: Source,
-    channels: Vec<ChannelId>,
-    tiling: Option<Tiling>,
+pub(super) struct CompiledOutput {
+    pub(super) name: String,
+    pub(super) source: Source,
+    pub(super) channels: Vec<ChannelId>,
+    pub(super) tiling: Option<Tiling>,
+}
+
+/// Read-only description of a step's guard condition, for inspection.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct GuardInfo<'a> {
+    /// Index of the boolean condition in the compiled [`dapple_logic::Program`].
+    pub condition: usize,
+    /// Whether the step runs when the condition is `true` (`when`) or `false` (`unless`).
+    pub holds: bool,
+    /// The condition's source text as written on the step.
+    pub source: &'a str,
+}
+
+/// Read-only description of one compiled step, from [`CompiledPackage::steps`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StepInfo<'a> {
+    /// Step index in written order.
+    pub index: usize,
+    /// Step name (one path segment).
+    pub name: &'a str,
+    /// The resolved module's identity.
+    pub module: &'a ModuleId,
+    /// The step's guard, if any.
+    pub guard: Option<GuardInfo<'a>>,
+    /// Output names passed through via `otherwise` when the step is skipped.
+    pub otherwise_outputs: Vec<&'a str>,
+}
+
+/// How a compiled `dapple_logic` expression slot is used at one site in a
+/// package.
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+pub enum ExpressionRole<'a> {
+    /// Derives a step's parameter value.
+    DerivedParam {
+        /// Target parameter name on the owning step.
+        param: &'a str,
+    },
+    /// Guards whether a step executes (`when` when `holds` is `true`,
+    /// `unless` when `false`).
+    StepGuard {
+        /// Value the boolean condition must have for the step to run.
+        holds: bool,
+    },
+    /// Chooses between branches of a `select` on a step input, step
+    /// `otherwise`, or package output.
+    SelectCondition {
+        /// Bound input, `otherwise` output, or package output name.
+        target: &'a str,
+    },
+}
+
+impl ExpressionRole<'_> {
+    /// Whether this usage is a guard or `select` condition rather than a
+    /// derived step parameter.
+    #[must_use]
+    pub const fn is_condition(self) -> bool {
+        matches!(self, Self::StepGuard { .. } | Self::SelectCondition { .. })
+    }
+}
+
+/// Read-only description of one expression usage site in a
+/// [`CompiledPackage`], from [`CompiledPackage::expressions`].
+///
+/// Multiple usages that write structurally identical unconditioned
+/// expressions share one deduplicated [`slot`](Self::slot) in
+/// [`CompiledPackage::logic`], so the expression evaluates once and cuts off
+/// downstream readers together while every usage site stays visible for
+/// inspection.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct ExpressionInfo<'a> {
+    /// Deduplicated result slot in [`CompiledPackage::logic`].
+    pub slot: usize,
+    /// Owning step name, or empty for a package output's `select`.
+    pub step: &'a str,
+    /// How this site uses [`Self::slot`].
+    pub role: ExpressionRole<'a>,
+    /// Human-readable label (`"<param> = <expr>"`, `"when = <expr>"`, etc.).
+    pub label: &'a str,
+    /// Expression source text as written at this usage site.
+    pub source: &'a str,
+}
+
+/// Where a compiled package wiring edge starts.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum EdgeSource {
+    /// A package parameter.
+    PackageParam(String),
+    /// A package input.
+    PackageInput(String),
+    /// A named output of an earlier step.
+    StepOutput {
+        /// Producer step name.
+        step: String,
+        /// Producer output name.
+        output: String,
+    },
+    /// A deduplicated result slot of the package's compiled `dapple_logic`
+    /// program.
+    LogicExpr {
+        /// Result slot in [`CompiledPackage::logic`].
+        slot: usize,
+        /// Usage-specific expression label.
+        label: String,
+    },
+}
+
+/// Where a compiled package wiring edge terminates.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum EdgeTarget {
+    /// A step's guard condition (`when` / `unless`).
+    StepGuard {
+        /// Guarded step name.
+        step: String,
+    },
+    /// A step parameter binding.
+    StepParam {
+        /// Target step name.
+        step: String,
+        /// Target parameter name.
+        param: String,
+    },
+    /// A step input binding.
+    StepInput {
+        /// Target step name.
+        step: String,
+        /// Target input name.
+        input: String,
+    },
+    /// A step's `otherwise` pass-through output.
+    StepOtherwise {
+        /// Skipped step name.
+        step: String,
+        /// Output name passed through.
+        output: String,
+    },
+    /// A package output.
+    PackageOutput {
+        /// Package output name.
+        output: String,
+    },
+}
+
+/// One static wiring edge in a [`CompiledPackage`], from
+/// [`CompiledPackage::edges`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StepEdge {
+    /// Producer end of the edge.
+    pub from: EdgeSource,
+    /// Consumer end of the edge.
+    pub to: EdgeTarget,
+    /// `true` if this edge is only active under a guard or `select` branch.
+    pub conditional: bool,
 }
 
 /// A package compiled against a [`Registry`]: the execution artifact, kept
@@ -428,19 +699,19 @@ struct CompiledOutput {
 /// modules, bindings to parameters, inputs and earlier outputs), checks
 /// every binding's kind and range against the module it feeds, checks that
 /// nothing reads the output of a guarded step where it might not have run
-/// (see the [module docs](self)), and orders nothing it does not have to:
-/// the steps run in their written order. The result is a [`Module`],
-/// instantiated like any other, whose outputs are checked against their
-/// declared semantics on every instance. A step whose guard does not hold
-/// is not instantiated; the instance's diagnostics record it as skipped
-/// ([`dapple_material::module::Diagnostics::skipped`]).
+/// (see the [module docs](self)), and compiles the steps onto
+/// `execution_graph`. The result is a [`Module`], instantiated like any
+/// other, or run incrementally across parameter/input/resource edits via
+/// [`Self::session`] / [`Self::session_with_host`]. A step whose guard does
+/// not hold is never instantiated; the instance's diagnostics record it as
+/// skipped ([`dapple_material::module::Diagnostics::skipped`]).
 #[derive(Clone)]
 pub struct CompiledPackage {
-    interface: Interface,
-    steps: Vec<CompiledStep>,
-    outputs: Vec<CompiledOutput>,
+    pub(super) interface: Interface,
+    pub(super) steps: Vec<CompiledStep>,
+    pub(super) outputs: Vec<CompiledOutput>,
     presets: Vec<Preset>,
-    logic: Option<Logic>,
+    pub(super) logic: Option<Logic>,
     fingerprint: u64,
 }
 
@@ -458,8 +729,12 @@ impl fmt::Debug for CompiledPackage {
             )
             .field("outputs", &self.outputs)
             .field(
-                "expressions",
-                &self.logic.as_ref().map_or(0, |l| l.expressions.len()),
+                "expression_slots",
+                &self.logic.as_ref().map_or(0, |l| l.slots.len()),
+            )
+            .field(
+                "expression_usages",
+                &self.logic.as_ref().map_or(0, |l| l.usages.len()),
             )
             .field("fingerprint", &self.fingerprint)
             .finish_non_exhaustive()
@@ -491,6 +766,179 @@ impl CompiledPackage {
     #[must_use]
     pub fn logic(&self) -> Option<&Program> {
         self.logic.as_ref().map(|l| &l.program)
+    }
+
+    /// Enumerates the compiled steps in written order.
+    pub fn steps(&self) -> impl Iterator<Item = StepInfo<'_>> + '_ {
+        self.steps.iter().enumerate().map(|(index, s)| StepInfo {
+            index,
+            name: &s.name,
+            module: &s.id,
+            guard: s.guard.as_ref().map(|g| GuardInfo {
+                condition: g.result,
+                holds: g.holds,
+                source: &g.source,
+            }),
+            otherwise_outputs: s.otherwise.iter().map(|(o, _)| o.as_str()).collect(),
+        })
+    }
+
+    /// Enumerates every `dapple_logic` expression usage site in the compiled
+    /// package.
+    ///
+    /// Structurally identical unconditioned expressions share one deduplicated
+    /// [`ExpressionInfo::slot`] in [`Self::logic`] while retaining distinct
+    /// usage entries here.
+    #[must_use]
+    pub fn expressions(&self) -> Vec<ExpressionInfo<'_>> {
+        let Some(logic) = &self.logic else {
+            return Vec::new();
+        };
+        logic
+            .usages
+            .iter()
+            .map(|u| ExpressionInfo {
+                slot: u.slot,
+                step: &u.step,
+                role: u.role.as_public(),
+                label: &u.label,
+                source: &u.source,
+            })
+            .collect()
+    }
+
+    /// Enumerates all static wiring edges (parameter, input, guard,
+    /// `select`, `otherwise`, and output connections) in the compiled
+    /// package.
+    #[must_use]
+    pub fn edges(&self) -> Vec<StepEdge> {
+        let mut out = Vec::new();
+        let usage_label = |usage: usize| {
+            self.logic
+                .as_ref()
+                .and_then(|l| l.usages.get(usage))
+                .map_or_else(String::new, |u| u.label.clone())
+        };
+        let push_source =
+            |edges: &mut Vec<StepEdge>, source: &Source, target: &EdgeTarget, conditional: bool| {
+                fn walk(
+                    steps: &[CompiledStep],
+                    usage_label: &dyn Fn(usize) -> String,
+                    edges: &mut Vec<StepEdge>,
+                    source: &Source,
+                    target: &EdgeTarget,
+                    conditional: bool,
+                ) {
+                    match source {
+                        Source::Step(i, output) => edges.push(StepEdge {
+                            from: EdgeSource::StepOutput {
+                                step: steps[*i].name.clone(),
+                                output: output.clone(),
+                            },
+                            to: target.clone(),
+                            conditional,
+                        }),
+                        Source::Input(name) => edges.push(StepEdge {
+                            from: EdgeSource::PackageInput(name.clone()),
+                            to: target.clone(),
+                            conditional,
+                        }),
+                        Source::Select {
+                            condition,
+                            usage,
+                            then,
+                            otherwise,
+                        } => {
+                            edges.push(StepEdge {
+                                from: EdgeSource::LogicExpr {
+                                    slot: *condition,
+                                    label: usage_label(*usage),
+                                },
+                                to: target.clone(),
+                                conditional,
+                            });
+                            walk(steps, usage_label, edges, then, target, true);
+                            walk(steps, usage_label, edges, otherwise, target, true);
+                        }
+                    }
+                }
+                walk(
+                    &self.steps,
+                    &usage_label,
+                    edges,
+                    source,
+                    target,
+                    conditional,
+                );
+            };
+        for step in &self.steps {
+            let guarded = step.guard.is_some();
+            if let Some(g) = &step.guard {
+                out.push(StepEdge {
+                    from: EdgeSource::LogicExpr {
+                        slot: g.result,
+                        label: usage_label(g.usage),
+                    },
+                    to: EdgeTarget::StepGuard {
+                        step: step.name.clone(),
+                    },
+                    conditional: false,
+                });
+            }
+            for (param, arg) in &step.params {
+                let from = match arg {
+                    Arg::Value(_) => continue,
+                    Arg::Param(p) => EdgeSource::PackageParam(p.clone()),
+                    Arg::Derived { slot, usage } => EdgeSource::LogicExpr {
+                        slot: *slot,
+                        label: usage_label(*usage),
+                    },
+                };
+                out.push(StepEdge {
+                    from,
+                    to: EdgeTarget::StepParam {
+                        step: step.name.clone(),
+                        param: param.clone(),
+                    },
+                    conditional: guarded,
+                });
+            }
+            for (input, source) in &step.inputs {
+                let target = EdgeTarget::StepInput {
+                    step: step.name.clone(),
+                    input: input.clone(),
+                };
+                push_source(&mut out, source, &target, guarded);
+            }
+            for (output, source) in &step.otherwise {
+                let target = EdgeTarget::StepOtherwise {
+                    step: step.name.clone(),
+                    output: output.clone(),
+                };
+                push_source(&mut out, source, &target, true);
+            }
+        }
+        for output in &self.outputs {
+            let target = EdgeTarget::PackageOutput {
+                output: output.name.clone(),
+            };
+            push_source(&mut out, &output.source, &target, false);
+        }
+        out
+    }
+
+    /// Starts an incremental `execution_graph`-backed session on `grid` with
+    /// no external resources.
+    #[must_use]
+    pub fn session(&self, grid: Grid) -> PackageSession<NoResources> {
+        PackageSession::new(self.clone(), grid, NoResources)
+    }
+
+    /// Starts an incremental `execution_graph`-backed session on `grid`,
+    /// resolving resources through `host`.
+    #[must_use]
+    pub fn session_with_host<H: ResourceHost>(&self, grid: Grid, host: H) -> PackageSession<H> {
+        PackageSession::new(self.clone(), grid, host)
     }
 }
 
@@ -665,9 +1113,15 @@ impl Compiler<'_> {
         ) -> Result<(Source, bool), PackageError>,
     ) -> Result<(Source, bool), PackageError> {
         self.require_guards()?;
-        let condition = self
-            .logic
-            .condition(reader.step, reader.name, label, &select.when)?;
+        let (condition, usage) = self.logic.condition(
+            reader.step,
+            reader.name,
+            label,
+            &select.when,
+            UsageRole::SelectCondition {
+                target: reader.name.into(),
+            },
+        )?;
         holds.push((condition, true));
         let then = branch(self, &select.then, holds);
         holds.pop();
@@ -679,6 +1133,7 @@ impl Compiler<'_> {
         Ok((
             Source::Select {
                 condition,
+                usage,
                 then: Box::new(then),
                 otherwise: Box::new(otherwise),
             },
@@ -748,11 +1203,16 @@ impl Compiler<'_> {
                 } else {
                     ("unless", false)
                 };
-                let result =
-                    self.logic
-                        .condition(&step.name, name, format!("{name} = {source}"), source)?;
+                let (result, usage) = self.logic.condition(
+                    &step.name,
+                    name,
+                    format!("{name} = {source}"),
+                    source,
+                    UsageRole::StepGuard { holds },
+                )?;
                 Some(Guard {
                     result,
+                    usage,
                     holds,
                     source: source.clone(),
                 })
@@ -804,20 +1264,16 @@ impl Compiler<'_> {
                             "an expression makes only scalars, integers and flags",
                         )
                     })?;
-                    let builder = self.logic.builder()?;
-                    let added = match &guard {
-                        None => builder.expression(source, ty),
-                        // Computed only where the step runs.
-                        Some(g) => builder.expression_when(source, ty, g.result, g.holds),
-                    };
-                    let i =
-                        added.map_err(|error| expression_error(&step.name, name, source, error))?;
-                    self.logic.expressions.push(Expression {
-                        step: step.name.clone(),
-                        label: format!("{name} = {source}"),
-                        binds: Some((decl.kind, index)),
-                    });
-                    Arg::Derived(i)
+                    let (slot, usage) = self.logic.derived_param(
+                        &step.name,
+                        index,
+                        name,
+                        decl.kind,
+                        ty,
+                        source,
+                        guard.as_ref(),
+                    )?;
+                    Arg::Derived { slot, usage }
                 }
             };
             params.push((name.clone(), arg));
@@ -963,8 +1419,8 @@ fn compile(registry: &Registry, package: &Package) -> Result<CompiledPackage, Pa
         logic: Draft {
             interface: &interface,
             builder: None,
-            expressions: Vec::new(),
-            conditions: Vec::new(),
+            slots: Vec::new(),
+            usages: Vec::new(),
         },
         guards: requires
             .capabilities
@@ -1040,49 +1496,6 @@ fn compile(registry: &Registry, package: &Package) -> Result<CompiledPackage, Pa
     })
 }
 
-fn output_error(name: &str) -> ModuleError {
-    ModuleError::body(ModuleErrorKind::Output(name.into()))
-}
-
-/// What `source` holds in an instance: `produced` holds every earlier
-/// step's outputs, and `values` the program's results.
-fn fetch(
-    source: &Source,
-    produced: &[Outputs],
-    args: &Args,
-    values: &[Value],
-) -> Result<Option<Input>, ModuleError> {
-    Ok(match source {
-        Source::Step(i, output) => match produced[*i].get(output) {
-            Some(Output::Material(m)) => Some(Input::Material(m.clone())),
-            Some(Output::Map(m)) => Some(Input::Map(m.clone())),
-            None => return Err(output_error(output)),
-        },
-        Source::Input(n) => args.input(n),
-        Source::Select {
-            condition,
-            then,
-            otherwise,
-        } => {
-            let taken = if matches!(values[*condition], Value::Flag(true)) {
-                then
-            } else {
-                otherwise
-            };
-            return fetch(taken, produced, args, values);
-        }
-    })
-}
-
-/// An input passed on as an output: a material or a map.
-fn pass(name: &str, input: Option<Input>) -> Result<Output, ModuleError> {
-    match input {
-        Some(Input::Material(m)) => Ok(Output::Material(m)),
-        Some(Input::Map(m)) => Ok(Output::Map(m)),
-        _ => Err(output_error(name)),
-    }
-}
-
 impl Module for CompiledPackage {
     fn interface(&self) -> Interface {
         self.interface.clone()
@@ -1095,77 +1508,6 @@ impl Module for CompiledPackage {
     }
 
     fn build(&self, cx: &mut Context<'_>, args: &Args) -> Result<Outputs, ModuleError> {
-        // Every condition and expression, once, before any step: a value
-        // that does not fit a step that runs fails the instance before
-        // anything is built.
-        let (values, derived, runs) = match &self.logic {
-            Some(l) => {
-                let values = l.run(cx, args)?;
-                let runs: Vec<bool> = self
-                    .steps
-                    .iter()
-                    .map(|s| {
-                        s.guard.as_ref().is_none_or(
-                            |g| matches!(values[g.result], Value::Flag(v) if v == g.holds),
-                        )
-                    })
-                    .collect();
-                let derived = l.derive(cx, &values, &runs)?;
-                (values, derived, runs)
-            }
-            None => (Vec::new(), Vec::new(), alloc::vec![true; self.steps.len()]),
-        };
-        let mut produced: Vec<Outputs> = Vec::with_capacity(self.steps.len());
-        for (step, runs) in self.steps.iter().zip(runs) {
-            if !runs {
-                cx.skip(&step.name, step.id.clone());
-                let mut outputs = Outputs::new();
-                for (name, source) in &step.otherwise {
-                    let output = pass(name, fetch(source, &produced, args, &values)?)?;
-                    outputs = outputs.with(name.clone(), output);
-                }
-                produced.push(outputs);
-                continue;
-            }
-            let mut bind = Bind::new();
-            for (name, arg) in &step.params {
-                let value = match arg {
-                    Arg::Value(v) => *v,
-                    Arg::Param(p) => args.param(p),
-                    // Bound like a literal: the step's instance key holds
-                    // the value's bits, not the expression.
-                    Arg::Derived(i) => derived[*i],
-                };
-                bind = bind.param(name, value);
-            }
-            for (name, source) in &step.inputs {
-                if let Some(input) = fetch(source, &produced, args, &values)? {
-                    bind = bind.input(name, input);
-                }
-            }
-            produced.push(cx.instantiate(&*step.module, &step.name, bind)?);
-        }
-        let mut outputs = Outputs::new();
-        for o in &self.outputs {
-            let value = pass(&o.name, fetch(&o.source, &produced, args, &values)?)?;
-            if let Output::Material(m) = &value {
-                let bound = |c: ChannelId| match c {
-                    ChannelId::Param(p) => m.param(p).is_some(),
-                    ChannelId::Aux(a) => m.aux(a).is_some(),
-                };
-                if !o.channels.iter().all(|c| bound(*c)) {
-                    return Err(output_error(&o.name));
-                }
-                // A tiling promise holds where the grid wraps.
-                if let Some(t) = o.tiling {
-                    let allowed = t.and(Tiling::of(cx.grid()));
-                    if m.tiling().and(allowed) != allowed {
-                        return Err(output_error(&o.name));
-                    }
-                }
-            }
-            outputs = outputs.with(o.name.clone(), value);
-        }
-        Ok(outputs)
+        super::session::run_in_context(self, cx, args)
     }
 }

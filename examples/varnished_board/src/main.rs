@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 
 use dapple_encode::{Edge, PackSettings};
 use dapple_export::{Settings, Source};
+use dapple_graph::package::Package;
 use dapple_library::packages::{VARNISHED_BOARD, registry};
 use dapple_material::Grid;
 use dapple_material::module::{Bind, Context};
 use dapple_material::resource::NoResources;
-use dapple_package::Package;
 use glam::Vec2;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;

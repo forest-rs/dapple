@@ -607,3 +607,18 @@ fn runtime_traps_pinpoint_sub_expression_spans() {
     let span = e.span.expect("span recorded");
     assert_eq!(&ovf_src[span.start..span.end], "count * 1000000");
 }
+
+#[test]
+fn expression_unique_deduplicates_structurally_equal_trees() {
+    let mut b = builder();
+    assert_eq!(b.expression_unique("age > 0.0", Type::Flag), Ok((0, true)));
+    assert_eq!(b.expression_unique("age>0.0", Type::Flag), Ok((0, false)));
+    assert_eq!(
+        b.expression_unique(" ( age > 0 ) ", Type::Flag),
+        Ok((0, false))
+    );
+    // Different AST structure stays distinct.
+    assert_eq!(b.expression_unique("0.0 < age", Type::Flag), Ok((1, true)));
+    let p = b.build().unwrap();
+    assert_eq!(p.outputs().len(), 2);
+}

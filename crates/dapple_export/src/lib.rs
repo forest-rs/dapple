@@ -49,7 +49,7 @@
 //! than wrapping them: the account replaces their placements, constants and
 //! loss lists, and the textures move out of them, so a consumer reads one
 //! flat value instead of two bundles and two reports. JSON goes through
-//! `serde_json` (already the workspace's choice for `dapple_package`, and
+//! `serde_json` (already the workspace's choice for `dapple_graph::package`, and
 //! `no_std` with `alloc`): one schema definition serves the writer and the
 //! reader, so the manifest round-trips by construction instead of through a
 //! hand-written parser. Objects are written in a fixed order (declaration

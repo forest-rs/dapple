@@ -12,12 +12,16 @@
 //! The grain is the run and the node. Counters are added once per run, from
 //! the finished report; nothing is emitted per tile, texel or sample.
 
-use footfall::{Args, ContextHandle, CounterDesc, ScopeDesc, ScopeGuard};
+use footfall::{Args, ContextHandle, CounterDesc, EventDesc, ScopeDesc, ScopeGuard};
 
 use crate::{NodeKind, TileReport};
 
 static RUN: ScopeDesc = ScopeDesc::new("dapple_graph.run");
 static NODE: ScopeDesc = ScopeDesc::new("dapple_graph.node");
+static PACKAGE_RUN: ScopeDesc = ScopeDesc::new("dapple_graph.package_run");
+static PACKAGE_LOGIC: ScopeDesc = ScopeDesc::new("dapple_graph.package_logic");
+static PACKAGE_STEP: ScopeDesc = ScopeDesc::new("dapple_graph.package_step");
+static PACKAGE_STEP_NAME: EventDesc = EventDesc::new("dapple_graph.package_step_name");
 
 static TILES_RECOMPUTED: CounterDesc = CounterDesc::count("dapple_graph.tiles_recomputed");
 static TILES_REUSED: CounterDesc = CounterDesc::count("dapple_graph.tiles_reused");
@@ -41,6 +45,38 @@ pub(crate) fn node(kind: NodeKind, key: u32) -> ScopeGuard {
         footfall::scope_with(&NODE, ContextHandle::ROOT, &args)
     } else {
         footfall::scope(&NODE, ContextHandle::ROOT)
+    }
+}
+
+/// Opens the scope of one package graph run, recording its step count.
+pub(crate) fn package_run(steps: usize) -> ScopeGuard {
+    if footfall::max_level().captures_scopes() {
+        let args = Args::none().with("steps", steps as u64);
+        footfall::scope_with(&PACKAGE_RUN, ContextHandle::ROOT, &args)
+    } else {
+        footfall::scope(&PACKAGE_RUN, ContextHandle::ROOT)
+    }
+}
+
+/// Opens the scope of a package's logic node execution.
+pub(crate) fn package_logic(expressions: usize) -> ScopeGuard {
+    if footfall::max_level().captures_scopes() {
+        let args = Args::none().with("expressions", expressions as u64);
+        footfall::scope_with(&PACKAGE_LOGIC, ContextHandle::ROOT, &args)
+    } else {
+        footfall::scope(&PACKAGE_LOGIC, ContextHandle::ROOT)
+    }
+}
+
+/// Opens the scope of one package step module execution, naming its step
+/// index and emitting its step name as an event when scopes are captured.
+pub(crate) fn package_step(index: usize, step: &str) -> ScopeGuard {
+    if footfall::max_level().captures_scopes() {
+        let args = Args::none().with("index", index as u64);
+        footfall::message_with(&PACKAGE_STEP_NAME, ContextHandle::ROOT, step, &args);
+        footfall::scope_with(&PACKAGE_STEP, ContextHandle::ROOT, &args)
+    } else {
+        footfall::scope(&PACKAGE_STEP, ContextHandle::ROOT)
     }
 }
 

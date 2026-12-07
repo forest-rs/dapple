@@ -25,7 +25,7 @@ use dapple_material::{Aux, ChannelId, Param, Tiling};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::PackageError;
+use super::PackageError;
 
 /// The `format` of a package document.
 pub const PACKAGE_FORMAT: &str = "dapple.package";
@@ -66,7 +66,7 @@ impl ModuleRef {
 }
 
 /// An engine feature a package expects, at a version: see
-/// [`crate::Registry`].
+/// [`super::Registry`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capability {
@@ -778,7 +778,7 @@ pub enum ParamBinding {
     /// parameters, such as `"max(chipping, 0.5 * weather * weather)"`, in
     /// the language of [`dapple_logic`]. It must make a value of the
     /// step parameter's kind (a scalar, an integer or a flag), and needs
-    /// [`crate::compile::LOGIC`].
+    /// [`super::compile::LOGIC`].
     Expr(String),
 }
 
@@ -817,7 +817,7 @@ pub enum InputBinding {
 /// `then` is read where the condition holds, `else` where it does not, so
 /// `then` may read a step that has the same text as its `when` and `else`
 /// one that has it as its `unless` (see [`Step::when`]). Needs
-/// [`crate::compile::LOGIC`] at version 2.
+/// [`super::compile::LOGIC`] at version 2.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Select<T> {
@@ -836,7 +836,7 @@ pub struct Select<T> {
 /// flag expression over the package's parameters holds, with
 /// [`Self::unless`] only where it does not. A step that does not run is not
 /// instantiated at all. What reads its outputs must be sure it ran (the
-/// rules are in [`crate::compile`]), unless [`Self::otherwise`] says what
+/// rules are in [`super::compile`]), unless [`Self::otherwise`] says what
 /// they are when it does not.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -847,7 +847,7 @@ pub struct Step {
     /// The module it instantiates.
     pub module: ModuleRef,
     /// Runs only where this flag expression holds, such as
-    /// `"moss > 0.0"`. Needs [`crate::compile::LOGIC`] at version 2.
+    /// `"moss > 0.0"`. Needs [`super::compile::LOGIC`] at version 2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
     /// Runs only where this flag expression does not hold: the other side

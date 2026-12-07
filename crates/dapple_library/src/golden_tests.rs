@@ -37,12 +37,12 @@ use alloc::vec::Vec;
 use dapple_field::hash::hash;
 use dapple_field::{Domain, Edge, ImageLevel, PortType, Primaries, SampleImage, SamplePolicy};
 use dapple_field::{Value, program::Fingerprint};
+use dapple_graph::package::Package;
 use dapple_material::module::{Bind, Context, Input, InputKind, Module, Output};
 use dapple_material::resource::{
     Resolved, ResourceError, ResourceHost, ResourceRef, ResourceRequest,
 };
 use dapple_material::{Aux, Channel, Grid, Material, Param};
-use dapple_package::Package;
 use dapple_raster::typed::ReductionPolicy;
 use glam::{Vec2, Vec3};
 

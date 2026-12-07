@@ -225,6 +225,79 @@ pub struct InputDecl {
     pub doc: Cow<'static, str>,
 }
 
+impl InputDecl {
+    /// Checks whether `input` matches this declaration's kind and `grid`
+    /// without resolving resources through a host.
+    ///
+    /// Useful when staging bindings before execution (for example in an
+    /// incremental session); full boundary validation including required
+    /// presence and host resource resolution is [`Self::validate`].
+    ///
+    /// # Errors
+    ///
+    /// [`ModuleErrorKind::InvalidInput`] if `input` has the wrong kind,
+    /// wrong map port, or does not lie on `grid`.
+    pub fn check_shape(&self, input: &Input, grid: Grid) -> Result<(), ModuleErrorKind> {
+        let valid = match (input, self.kind) {
+            (Input::Material(m), InputKind::Material) => m.grid() == grid,
+            (Input::Map(r), InputKind::Map(port)) => r.port() == port && grid.holds(r),
+            (Input::Resource(_), InputKind::Resource(_)) => true,
+            _ => false,
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(ModuleErrorKind::InvalidInput(self.name.to_string()))
+        }
+    }
+
+    /// Validates a possibly-absent binding for this declaration against
+    /// `grid` and `host`, resolving and checking any bound resource against
+    /// its [`ResourceRequest`].
+    ///
+    /// Returns `Ok(Some(resolved))` when a resource input was bound and
+    /// validated, or `Ok(None)` for a valid material, map, or absent optional
+    /// input. Shared by [`Context::instantiate`] and incremental package
+    /// sessions so boundary checks agree identically on missing inputs,
+    /// grid/port mismatches, and bound resources (even when only read by
+    /// inactive branches).
+    ///
+    /// # Errors
+    ///
+    /// [`ModuleErrorKind::MissingInput`], [`ModuleErrorKind::InvalidInput`],
+    /// or [`ModuleErrorKind::Resource`].
+    pub fn validate(
+        &self,
+        input: Option<&Input>,
+        grid: Grid,
+        host: &dyn ResourceHost,
+    ) -> Result<Option<Resolved>, ModuleErrorKind> {
+        match (input, self.kind) {
+            (None, _) if self.required => Err(ModuleErrorKind::MissingInput(self.name.to_string())),
+            (None, _) => Ok(None),
+            (Some(Input::Material(m)), InputKind::Material) => {
+                if m.grid() != grid {
+                    return Err(ModuleErrorKind::InvalidInput(self.name.to_string()));
+                }
+                Ok(None)
+            }
+            (Some(Input::Map(r)), InputKind::Map(port)) => {
+                if r.port() != port || !grid.holds(r) {
+                    return Err(ModuleErrorKind::InvalidInput(self.name.to_string()));
+                }
+                Ok(None)
+            }
+            (Some(Input::Resource(reference)), InputKind::Resource(request)) => {
+                let resolved = host.resolve(reference).map_err(ModuleErrorKind::Resource)?;
+                resource::check(reference, request, &resolved)
+                    .map_err(ModuleErrorKind::Resource)?;
+                Ok(Some(resolved))
+            }
+            _ => Err(ModuleErrorKind::InvalidInput(self.name.to_string())),
+        }
+    }
+}
+
 /// What an output holds.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum OutputKind {
@@ -408,6 +481,16 @@ impl Bind {
     pub fn material(self, name: &str, material: Material) -> Self {
         self.input(name, Input::Material(material))
     }
+
+    /// Parameter bindings in the order added.
+    pub fn params(&self) -> impl Iterator<Item = (&str, ParamValue)> + '_ {
+        self.params.iter().map(|(n, v)| (n.as_str(), *v))
+    }
+
+    /// Input bindings in the order added.
+    pub fn inputs(&self) -> impl Iterator<Item = (&str, &Input)> + '_ {
+        self.inputs.iter().map(|(n, i)| (n.as_str(), i))
+    }
 }
 
 /// A resolved input.
@@ -553,6 +636,18 @@ impl Args {
             Some(Bound::Resource(_, r)) => Some(r),
             _ => None,
         }
+    }
+
+    /// Every resolved parameter `(name, value)` in interface order.
+    pub fn params(&self) -> impl Iterator<Item = (&str, ParamValue)> + '_ {
+        self.params.iter().map(|(n, v)| (n.as_ref(), *v))
+    }
+
+    /// Names of bound inputs in interface order.
+    pub fn bound_inputs(&self) -> impl Iterator<Item = &str> + '_ {
+        self.inputs
+            .iter()
+            .filter_map(|(n, b)| b.as_ref().map(|_| n.as_ref()))
     }
 
     /// A fingerprint of everything that decides the instance's result: the
@@ -859,7 +954,7 @@ impl fmt::Debug for Context<'_> {
 /// What a resource contributes to a fingerprint besides its name: the
 /// host's content fingerprint of its texels, how they are sampled and how
 /// its levels were reduced.
-fn resource_words(resolved: &Resolved) -> Vec<u64> {
+pub(crate) fn resource_words(resolved: &Resolved) -> Vec<u64> {
     #[expect(
         clippy::cast_possible_truncation,
         reason = "splitting the 128-bit fingerprint into its halves"
@@ -919,6 +1014,25 @@ impl<'a> Context<'a> {
         &self.diagnostics
     }
 
+    /// Number of diagnostic entries recorded so far.
+    #[must_use]
+    pub fn diagnostics_len(&self) -> usize {
+        self.diagnostics.entries.len()
+    }
+
+    /// Removes and returns all diagnostic entries recorded since `start`.
+    ///
+    /// Used by graph executors that instantiate steps in dependency order
+    /// and replay their diagnostics in canonical step order.
+    pub fn take_diagnostics_since(&mut self, start: usize) -> Vec<Entry> {
+        self.diagnostics.entries.split_off(start)
+    }
+
+    /// Appends `entries` to the context's diagnostics.
+    pub fn push_diagnostics(&mut self, entries: impl IntoIterator<Item = Entry>) {
+        self.diagnostics.entries.extend(entries);
+    }
+
     /// Records `report` against the current instance, and returns the
     /// value it came with, so operations chain:
     /// `let m = cx.record(ops::coat(&m, &c)?);`.
@@ -975,6 +1089,23 @@ impl<'a> Context<'a> {
         name: &str,
         bind: Bind,
     ) -> Result<Outputs, ModuleError> {
+        self.instantiate_inspected(module, name, bind)
+            .map(|(outputs, _)| outputs)
+    }
+
+    /// Like [`Self::instantiate`], also returning the checked [`Args`] that
+    /// produced the outputs (whether built or returned from an attached
+    /// [`InstanceCache`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::instantiate`].
+    pub fn instantiate_inspected(
+        &mut self,
+        module: &dyn Module,
+        name: &str,
+        bind: Bind,
+    ) -> Result<(Outputs, Args), ModuleError> {
         let interface = module.interface();
         let path = self.child(name);
         let fail = |kind| ModuleError {
@@ -1035,34 +1166,24 @@ impl<'a> Context<'a> {
         let mut inputs = Vec::with_capacity(interface.inputs.len());
         let resolved_before = self.resolutions.len();
         for decl in &interface.inputs {
-            let given = bind.inputs.iter().rev().find(|(n, _)| *n == decl.name);
-            let invalid = || fail(ModuleErrorKind::InvalidInput(decl.name.to_string()));
-            let bound = match (given.map(|(_, i)| i), decl.kind) {
-                (None, _) if decl.required => {
-                    return Err(fail(ModuleErrorKind::MissingInput(decl.name.to_string())));
-                }
+            let given = bind
+                .inputs
+                .iter()
+                .rev()
+                .find(|(n, _)| *n == decl.name)
+                .map(|(_, i)| i);
+            let resolved_resource = decl.validate(given, self.grid, self.host).map_err(&fail)?;
+            let bound = match (given, resolved_resource) {
                 (None, _) => None,
-                (Some(Input::Material(m)), InputKind::Material) => {
-                    if m.grid() != self.grid {
-                        return Err(invalid());
-                    }
+                (Some(Input::Material(m)), _) => {
                     words.extend([name_word(3, &decl.name), m.digest()]);
                     Some(Bound::Material(m.clone()))
                 }
-                (Some(Input::Map(r)), InputKind::Map(port)) => {
-                    if r.port() != port || !self.grid.holds(r) {
-                        return Err(invalid());
-                    }
+                (Some(Input::Map(r)), _) => {
                     words.extend([name_word(3, &decl.name), r.digest()]);
                     Some(Bound::Map(r.clone()))
                 }
-                (Some(Input::Resource(reference)), InputKind::Resource(request)) => {
-                    let resolved = self
-                        .host
-                        .resolve(reference)
-                        .map_err(|e| fail(ModuleErrorKind::Resource(e)))?;
-                    resource::check(reference, request, &resolved)
-                        .map_err(|e| fail(ModuleErrorKind::Resource(e)))?;
+                (Some(Input::Resource(reference)), Some(resolved)) => {
                     let resource = resource_words(&resolved);
                     words.push(name_word(3, &decl.name));
                     words.extend_from_slice(&resource);
@@ -1071,7 +1192,7 @@ impl<'a> Context<'a> {
                     }
                     Some(Bound::Resource(reference.clone(), resolved))
                 }
-                _ => return Err(invalid()),
+                _ => unreachable!("InputDecl::validate verified input kind"),
             };
             inputs.push((decl.name.clone(), bound));
         }
@@ -1082,6 +1203,13 @@ impl<'a> Context<'a> {
         // paths draw different randomness and must not share a fingerprint.
         words.push(seed);
         let fingerprint = hash(0x6172_6773, &words); // "args"
+
+        let args = Args {
+            params,
+            inputs,
+            seed,
+            fingerprint,
+        };
 
         // The instance's own resources are in its key; those resolved
         // beneath it are checked when it is found.
@@ -1098,16 +1226,9 @@ impl<'a> Context<'a> {
             if let Some(hit) = hit {
                 self.diagnostics.entries.extend(hit.entries);
                 self.resolutions.extend(hit.resources);
-                return Ok(hit.outputs);
+                return Ok((hit.outputs, args));
             }
         }
-
-        let args = Args {
-            params,
-            inputs,
-            seed,
-            fingerprint,
-        };
         let first_entry = self.diagnostics.entries.len();
         self.diagnostics.entries.push(Entry {
             path: path.clone(),
@@ -1164,7 +1285,7 @@ impl<'a> Context<'a> {
                 beneath,
             );
         }
-        Ok(outputs)
+        Ok((outputs, args))
     }
 
     /// The diagnostics, ending the context.

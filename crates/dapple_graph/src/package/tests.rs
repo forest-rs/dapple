@@ -17,8 +17,8 @@ use dapple_material::resource::NoResources;
 use dapple_material::{Channel, Grid, Material, Param};
 use glam::{Vec2, Vec3};
 
-use crate::source::{InterfaceSource, PresetSet};
-use crate::{
+use super::source::{InterfaceSource, PresetSet};
+use super::{
     Capability, CompiledPackage, FORMAT_VERSION, Package, PackageError, Preset, Registry,
     ValueSource,
 };
@@ -274,9 +274,9 @@ fn every_f32_value_round_trips() {
         }
     }
     let set = PresetSet {
-        format: crate::source::PRESETS_FORMAT.into(),
+        format: super::source::PRESETS_FORMAT.into(),
         version: FORMAT_VERSION,
-        module: crate::ModuleRef {
+        module: super::ModuleRef {
             name: "x".into(),
             version: 1,
         },
@@ -406,7 +406,7 @@ fn bindings_are_checked_when_compiled() {
         reason(compile(&|p| {
             p.body.steps[1].params.insert(
                 "amount".into(),
-                crate::source::ParamBinding::Value(ValueSource::Scalar(2.0)),
+                super::source::ParamBinding::Value(ValueSource::Scalar(2.0)),
             );
         })),
         "out of range"
@@ -414,8 +414,8 @@ fn bindings_are_checked_when_compiled() {
     // A package parameter whose range is wider than the step's.
     assert_eq!(
         reason(compile(&|p| {
-            p.interface.params[0].ty = crate::source::ParamType::Scalar {
-                unit: crate::source::UnitSource::Fraction,
+            p.interface.params[0].ty = super::source::ParamType::Scalar {
+                unit: super::source::UnitSource::Fraction,
                 range: [0.0, 2.0],
                 default: 0.25,
             };
@@ -521,7 +521,7 @@ fn fingerprints_cover_a_package_definition_not_only_its_name() {
     // The same name and version, another paint color.
     edited.body.steps[0].params.insert(
         "color".into(),
-        crate::source::ParamBinding::Value(ValueSource::Color([0.2, 0.6, 0.4])),
+        super::source::ParamBinding::Value(ValueSource::Color([0.2, 0.6, 0.4])),
     );
     assert_eq!(edited.interface.module, original.interface.module);
     let (a, b) = (
@@ -567,7 +567,7 @@ fn literal(amount: f32) -> Package {
     let mut p = Package::from_json(&source()).expect("reads");
     p.body.steps[1].params.insert(
         "amount".into(),
-        crate::source::ParamBinding::Value(ValueSource::Scalar(amount)),
+        super::source::ParamBinding::Value(ValueSource::Scalar(amount)),
     );
     p
 }
@@ -645,7 +645,7 @@ fn expressions_are_checked_when_compiled() {
     let mut p = derived("min(dirt, 0.5)");
     p.body.steps[0].params.insert(
         "color".into(),
-        crate::source::ParamBinding::Expr("dirt".into()),
+        super::source::ParamBinding::Expr("dirt".into()),
     );
     assert!(matches!(
         compile(&p),

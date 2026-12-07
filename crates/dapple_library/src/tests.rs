@@ -619,10 +619,10 @@ mod packages {
     use alloc::vec::Vec;
 
     use dapple_field::Edge;
+    use dapple_graph::package::{Package, PackageError};
     use dapple_material::module::{Bind, Context, Diagnostics, InstanceCache, Module};
     use dapple_material::resource::NoResources;
     use dapple_material::{Grid, Material};
-    use dapple_package::{Package, PackageError};
     use glam::{Vec2, Vec3};
 
     use crate::modules::VarnishedBoard;
@@ -775,7 +775,7 @@ mod packages {
     #[test]
     fn a_missing_module_is_refused() {
         let package = Package::from_json(VARNISHED_BOARD).expect("reads");
-        let engine = dapple_package::Registry::new();
+        let engine = dapple_graph::package::Registry::new();
         assert!(matches!(
             engine.compile(&package),
             Err(PackageError::UnknownModule(m)) if m.name == "dapple_library.wood"
@@ -1193,10 +1193,10 @@ mod metals {
     use alloc::vec::Vec;
 
     use dapple_field::Value;
+    use dapple_graph::package::Package;
     use dapple_material::module::{Bind, Context, Module};
     use dapple_material::resource::NoResources;
     use dapple_material::{Aux, ChannelId, Material, Param, Tiling};
-    use dapple_package::Package;
     use dapple_raster::{DistanceTransform, RasterOp};
     use glam::Vec3;
 

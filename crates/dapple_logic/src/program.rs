@@ -107,6 +107,35 @@ impl Builder {
         self.add(source, ty, None)
     }
 
+    /// Like [`Self::expression`], but reuses an earlier unconditioned
+    /// expression of type `ty` if its parsed and type-checked tree is
+    /// structurally identical (ignoring whitespace and redundant parentheses).
+    ///
+    /// Returns `(index, added)` where `added` is `true` if a new expression
+    /// was appended and `false` if an existing one was reused.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::expression`].
+    pub fn expression_unique(&mut self, source: &str, ty: Type) -> Result<(usize, bool), Error> {
+        let tree = parse(source)?;
+        let typed = Scope {
+            inputs: &self.inputs,
+        }
+        .elaborate(&tree, Some(ty))?;
+        if let Some(i) = self
+            .expressions
+            .iter()
+            .zip(&self.conditions)
+            .position(|(existing, cond)| cond.is_none() && existing.same_tree(&typed))
+        {
+            return Ok((i, false));
+        }
+        self.expressions.push(typed);
+        self.conditions.push(None);
+        Ok((self.expressions.len() - 1, true))
+    }
+
     /// Adds `source` as [`Self::expression`] does, to run only where result
     /// `condition` (an earlier flag expression) is `holds`. Where it is not,
     /// none of `source` runs, so nothing in it can stop the run, and its

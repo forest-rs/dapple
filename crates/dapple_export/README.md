@@ -36,7 +36,7 @@ adapter, an engine importer) read it rather than files:
   files; `Manifest::changed_files` says which files no longer match.
 
 JSON goes through `serde_json`, already the workspace's choice for
-`dapple_package` and `no_std` with `alloc`: one schema serves writing and
+`dapple_graph::package` and `no_std` with `alloc`: one schema serves writing and
 reading, and output is deterministic (fixed field order, shortest
 round-tripping numbers). Content hashes reuse `dapple_field`'s keyed hash;
 they detect changes, not tampering. Textures are PNG, the only lossless

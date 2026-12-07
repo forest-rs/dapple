@@ -1,7 +1,9 @@
 # dapple_graph
 
-Incremental material graphs for [dapple](../../docs/design.md), on
+Incremental material and package graphs for [dapple](../../docs/design.md), on
 `execution_graph`.
+
+## Field and raster graphs (`MaterialGraph`)
 
 - **Field nodes** add one `dapple_field` op to their inputs' programs,
   importing shared subgraphs once.
@@ -28,13 +30,28 @@ dependents off. Realize, raster, normals and mip nodes recompute only the
 tiles an edit reaches. A node nothing reads can be removed. Values on edges
 are reference-counted programs and rasters with fingerprints.
 
-A run reports to [`footfall`](https://crates.io/crates/footfall): a scope per
-`run` and per node execution (`dapple_graph.run`, `dapple_graph.node`, naming
-the node's kind and key) and, once per run, a counter for each `TileReport`
-field (`dapple_graph.tiles_recomputed` and so on). With no backend installed
-this costs a level check per emission; a host that installs one, such as
-`footfall::runtime`, sees where time went. Nothing is read back, so results,
-fingerprints and `TileReport`s are identical either way. The crate docs list
-every name.
+## Portable material packages (`package`)
+
+- **Source** (`package::Package`): versioned, canonical JSON defining a
+  module interface, required capabilities and pinned module dependencies,
+  presets, and a step graph with `dapple_logic` expressions, guards
+  (`when`/`unless`, normalized by parsed AST), `select`s and `otherwise`
+  pass-throughs.
+- **Execution artifact** (`package::CompiledPackage`): compiled against a
+  `Registry` and executed on `execution_graph`, both as a `dapple_material`
+  `Module` and through incremental `PackageSession`s with per-expression and
+  per-step early cutoff, dynamic conditional reads (skipped steps never run),
+  host resource invalidation, and first-class inspection of steps, wiring
+  edges, intermediate outputs, resolved `Args`, logic values, guards and
+  step statuses.
+
+## Observability
+
+Runs report to [`footfall`](https://crates.io/crates/footfall):
+`dapple_graph.run` / `dapple_graph.node` plus the eight `TileReport` counters
+for `MaterialGraph`, and `dapple_graph.package_run` /
+`dapple_graph.package_logic` / `dapple_graph.package_step` for packages.
+With no backend installed this costs a level check per emission; nothing is
+read back, so results, fingerprints and reports are identical either way.
 
 `#![no_std]` with `alloc`.

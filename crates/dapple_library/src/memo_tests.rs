@@ -140,7 +140,7 @@ fn board_params() -> Vec<(&'static str, Vec<ParamValue>)> {
 
 fn assets() -> Vec<Asset> {
     let compiled = registry()
-        .compile(&dapple_package::Package::from_json(VARNISHED_BOARD).expect("reads"))
+        .compile(&dapple_graph::package::Package::from_json(VARNISHED_BOARD).expect("reads"))
         .expect("compiles");
     let worn = compiled.preset("dark_and_worn").expect("a preset");
     let seeds = vec![ParamValue::Seed(0), ParamValue::Seed(5)];

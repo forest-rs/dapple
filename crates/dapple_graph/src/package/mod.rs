@@ -1,10 +1,12 @@
 // Copyright 2026 the Dapple Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Portable material packages for dapple.
+//! Portable material packages and incremental module-graph sessions.
 //!
 //! A package defines a material module as data, so it can be saved,
-//! diffed, shipped and loaded by another program. It has two forms:
+//! diffed, shipped and loaded by another program. It compiles and executes
+//! on [`execution_graph`], sharing the same incremental execution, early
+//! cutoff and `footfall` observability model as [`crate::MaterialGraph`]:
 //!
 //! - **The source** ([`Package`], in [`source`]): the editable form, read
 //!   and written as JSON. It holds the module's **interface** (typed
@@ -28,6 +30,16 @@
 //!   instance paths exactly as a native module's children's do: a package
 //!   that composes the same modules under the same names realizes the same
 //!   bits.
+//! - **Incremental sessions** ([`PackageSession`], from
+//!   [`CompiledPackage::session`] or [`CompiledPackage::session_with_host`]):
+//!   runs a compiled package on `execution_graph` across parameter, input
+//!   and resource edits with per-expression and per-step early cutoff,
+//!   dynamic conditional reads for guards and `select`s (skipped steps
+//!   never run), `footfall` scopes (`dapple_graph.package_run`,
+//!   `dapple_graph.package_logic`, `dapple_graph.package_step`), and
+//!   first-class inspection of steps, wiring edges, intermediate `Outputs`,
+//!   resolved `Args`, derived `dapple_logic` values, guard booleans and
+//!   per-step execution status.
 //!
 //! Documents carry a `format` and a `version` ([`FORMAT_VERSION`]); a
 //! reader refuses any other version, unknown fields, capabilities the
@@ -65,7 +77,9 @@
 //! ..., "else": ...}}`) reads each branch under its side of its condition;
 //! and a step's `otherwise` (`{"material": "base"}`) passes its own input
 //! through where it does not run, which makes it an optional layer anyone
-//! can read. A package that uses guards or selects requires
+//! can read. Guard conditions are compared by their parsed and type-checked
+//! syntax trees, so whitespace and redundant parentheses do not split a
+//! condition. A package that uses guards or selects requires
 //! [`compile::LOGIC`] at version [`compile::LOGIC_GUARDS`].
 //!
 //! ```json
@@ -82,18 +96,22 @@
 //! and no step is made by an expression. A package reaches everything a
 //! registered module exposes and nothing more.
 
-#![no_std]
-
-extern crate alloc;
-
 use alloc::boxed::Box;
 use alloc::string::String;
 use core::fmt;
 
 pub mod compile;
+pub mod session;
 pub mod source;
 
-pub use compile::{CompiledPackage, Registry};
+pub use compile::{
+    CompiledPackage, EdgeSource, EdgeTarget, ExpressionInfo, ExpressionRole, GuardInfo, Registry,
+    StepEdge, StepInfo,
+};
+pub use session::{
+    EvaluatedExpression, LiveStepState, PackageSession, SessionRun, StepActivity,
+    StepApplicability, StepFreshness, StepInspection, StepValue,
+};
 pub use source::{
     Capability, FORMAT_VERSION, InterfaceSource, ModuleRef, Package, Preset, PresetSet, ValueSource,
 };
@@ -282,5 +300,7 @@ impl core::error::Error for PackageError {}
 
 #[cfg(test)]
 mod guard_tests;
+#[cfg(test)]
+mod session_tests;
 #[cfg(test)]
 mod tests;

@@ -108,7 +108,7 @@
 //! - `dapple_graph.package_run`: one [`package::PackageSession::run`] or
 //!   [`package::CompiledPackage`] build, with argument `steps`.
 //! - `dapple_graph.package_logic`: execution of a package's compiled
-//!   `dapple_logic` program, with argument `expressions`, nested in
+//!   [`logic::Program`], with argument `expressions`, nested in
 //!   `dapple_graph.package_run`.
 //! - `dapple_graph.package_step`: execution of one active package step
 //!   module (never emitted for skipped or cut-off steps), with argument
@@ -193,6 +193,7 @@ use execution_graph::{
 use glam::Vec2;
 
 mod changes;
+pub mod logic;
 mod observe;
 pub mod package;
 mod recipe;

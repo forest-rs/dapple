@@ -11,8 +11,8 @@
 //!   every package parameter, and every package input, so editing one
 //!   binding never even schedules consumers of unrelated bindings;
 //! - a **logic** node (when the package has expressions, guards or selects)
-//!   runs the verified [`dapple_logic::Program`] on a reusable
-//!   [`dapple_logic::Scratch`] and publishes one output per expression, so
+//!   runs the verified [`crate::logic::Program`] on a reusable
+//!   [`crate::logic::Scratch`] and publishes one output per expression, so
 //!   an expression whose derived value does not change cuts off every
 //!   downstream step that reads it;
 //! - one **step** node per step reads its guard, parameters and inputs
@@ -36,8 +36,8 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::fmt;
 
+use crate::logic::{Scratch, Value as LogicValue};
 use dapple_field::scoped::name_word;
-use dapple_logic::{Scratch, Value as LogicValue};
 use dapple_material::module::{
     Args, Bind, Context, Diagnostics, Entry, Event, Input, InstanceCache, Module, ModuleError,
     ModuleErrorKind, Output, Outputs, ParamValue,
@@ -197,7 +197,7 @@ enum PackageNode {
     /// package input) so invalidating one binding never schedules consumers
     /// of unrelated bindings.
     Slot,
-    /// Runs the package's compiled `dapple_logic::Program` and checks active
+    /// Runs the package's compiled [`crate::logic::Program`] and checks active
     /// derived parameter ranges.
     Logic,
     /// Evaluates one step (or its `otherwise` pass-through when guarded off).
@@ -1134,7 +1134,7 @@ pub struct SessionRun {
     pub skipped_steps: usize,
 }
 
-/// One evaluated `dapple_logic` expression usage from the last committed
+/// One evaluated [`crate::logic`] expression usage from the last committed
 /// [`PackageSession::run`], from [`PackageSession::expressions`].
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct EvaluatedExpression<'a> {
@@ -1148,7 +1148,7 @@ pub struct EvaluatedExpression<'a> {
     pub label: &'a str,
     /// Expression source text as written at this usage site.
     pub source: &'a str,
-    /// Value produced by the `dapple_logic` program for [`Self::slot`]
+    /// Value produced by the [`crate::logic`] program for [`Self::slot`]
     /// (placeholder zero for a derived parameter of a skipped step).
     pub value: LogicValue,
     /// Whether this usage was active in the committed run (always `true` for
@@ -1867,7 +1867,7 @@ impl<H: ResourceHost> PackageSession<H> {
         committed_step.result.as_deref()?.args.as_ref()
     }
 
-    /// Raw deduplicated `dapple_logic` slot values from the last successful
+    /// Raw deduplicated [`crate::logic`] slot values from the last successful
     /// [`Self::run`], in [`CompiledPackage::logic`] output slot order.
     #[must_use]
     pub fn logic_values(&self) -> &[LogicValue] {
@@ -1876,7 +1876,7 @@ impl<H: ResourceHost> PackageSession<H> {
             .map_or(&[], |c| c.logic_values.as_slice())
     }
 
-    /// Every evaluated `dapple_logic` expression usage (guards, `select`
+    /// Every evaluated [`crate::logic`] expression usage (guards, `select`
     /// conditions, and derived parameters) from the last successful
     /// [`Self::run`].
     #[must_use]

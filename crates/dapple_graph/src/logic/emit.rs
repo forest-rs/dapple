@@ -19,29 +19,29 @@ use execution_tape::program::{SpanId, ValueType};
 use execution_tape::value::FuncId;
 use execution_tape::verifier::VerifiedProgram;
 
-use crate::check::{Function, Node, Typed};
-use crate::error::{Error, ErrorKind};
-use crate::syntax::{Binary, Unary};
-use crate::{Span, Type};
+use super::check::{Function, Node, Typed};
+use super::error::{Error, ErrorKind};
+use super::syntax::{Binary, Unary};
+use super::{Span, Type};
 
 /// The guest trap code for integer arithmetic that leaves `u32`.
-pub(crate) const TRAP_OVERFLOW: u32 = 1;
+pub(super) const TRAP_OVERFLOW: u32 = 1;
 /// The guest trap code for an integer `clamp` with bounds out of order.
-pub(crate) const TRAP_CLAMP: u32 = 2;
+pub(super) const TRAP_CLAMP: u32 = 2;
 
 /// The compiled function and what running it needs to know.
-pub(crate) struct Emitted {
-    pub(crate) program: VerifiedProgram,
-    pub(crate) bytes: Vec<u8>,
+pub(super) struct Emitted {
+    pub(super) program: VerifiedProgram,
+    pub(super) bytes: Vec<u8>,
     /// Instructions in the function: no run executes more, as nothing
     /// branches backward.
-    pub(crate) instructions: u64,
+    pub(super) instructions: u64,
     /// Per emitted span id (`id - 1`): the owning expression index and the
     /// sub-expression span in that expression's source.
-    pub(crate) spans: Vec<(usize, Span)>,
+    pub(super) spans: Vec<(usize, Span)>,
 }
 
-pub(crate) const fn value_type(t: Type) -> ValueType {
+pub(super) const fn value_type(t: Type) -> ValueType {
     match t {
         Type::Scalar => ValueType::F32,
         Type::Integer => ValueType::U32,
@@ -60,7 +60,7 @@ const GLUE: SpanId = SpanId::new(u64::MAX);
 
 /// The expression and source span whose code a trap's span id refers to,
 /// if any.
-pub(crate) fn span_location(
+pub(super) fn span_location(
     spans: &[(usize, Span)],
     span: Option<SpanId>,
 ) -> (Option<usize>, Option<Span>) {
@@ -443,7 +443,7 @@ impl Emitter {
 /// order as arguments, one result per expression, each run only where its
 /// condition (an earlier flag result and the value it must have), if it
 /// has one, holds, and its type's zero where not.
-pub(crate) fn emit(
+pub(super) fn emit(
     inputs: &[(String, Type)],
     expressions: &[Typed],
     conditions: &[Option<(usize, bool)>],

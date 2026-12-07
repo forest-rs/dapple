@@ -15,7 +15,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use std::println;
 
-use crate::{Builder, Program, RunErrorKind, Type, Value};
+use super::{Builder, Program, RunErrorKind, Type, Value};
 
 /// The inputs every case's program declares, whichever it reads.
 #[derive(Copy, Clone, Debug, Default)]

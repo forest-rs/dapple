@@ -19,7 +19,7 @@
 //!   and its **body**: a graph of module instances, each binding its
 //!   parameters to literals, to the package's own parameters or to
 //!   expressions over them (`{"expr": "max(chipping, 0.5 * weather *
-//!   weather)"}`, in [`dapple_logic`]'s language), and its inputs to the
+//!   weather)"}`, in [`crate::logic`]'s language), and its inputs to the
 //!   package's inputs or to earlier steps' outputs. A step can be
 //!   **guarded** (`"when": "moss > 0.0"`): it runs only where that holds.
 //! - **The execution artifact** ([`CompiledPackage`], from
@@ -38,7 +38,7 @@
 //!   never run), `footfall` scopes (`dapple_graph.package_run`,
 //!   `dapple_graph.package_logic`, `dapple_graph.package_step`), and
 //!   first-class inspection of steps, wiring edges, intermediate `Outputs`,
-//!   resolved `Args`, derived `dapple_logic` values, guard booleans and
+//!   resolved `Args`, derived [`crate::logic`] values, guard booleans and
 //!   per-step execution status.
 //!
 //! Documents carry a `format` and a `version` ([`FORMAT_VERSION`]); a
@@ -200,11 +200,11 @@ pub enum PackageError {
         source: String,
         /// What is wrong, and where in `source` (boxed: it is the largest
         /// error a package has).
-        error: Box<dapple_logic::Error>,
+        error: Box<crate::logic::Error>,
     },
     /// The package's expressions, each of which checks, do not compile
-    /// into one program: a bug in `dapple_logic`.
-    Logic(dapple_logic::Error),
+    /// into one program: a bug in [`crate::logic`].
+    Logic(crate::logic::Error),
     /// A binding reads the output of a guarded step where that step might
     /// not have run: not under its guard, and not an output its `otherwise`
     /// gives. See [`compile`] for the rule.

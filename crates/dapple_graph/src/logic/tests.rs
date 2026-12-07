@@ -5,8 +5,8 @@ use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::program::version_word;
-use crate::{
+use super::program::version_word;
+use super::{
     Builder, CONTRACT, Error, ErrorKind, Program, RunErrorKind, Scratch, Span, Type, Value,
 };
 

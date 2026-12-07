@@ -16,11 +16,11 @@ use execution_tape::value::{FuncId, FuncRef, UnitId, Value as TapeValue};
 use execution_tape::verifier::VerifiedProgram;
 use execution_tape::vm::{Limits, Trap, Vm};
 
-use crate::check::{Scope, Typed};
-use crate::emit::{TRAP_CLAMP, TRAP_OVERFLOW, emit, span_location};
-use crate::error::{Error, ErrorKind, RunError, RunErrorKind};
-use crate::syntax::parse;
-use crate::{Span, Type, Value};
+use super::check::{Scope, Typed};
+use super::emit::{TRAP_CLAMP, TRAP_OVERFLOW, emit, span_location};
+use super::error::{Error, ErrorKind, RunError, RunErrorKind};
+use super::syntax::parse;
+use super::{Span, Type, Value};
 
 /// The evaluation contract: what a program's results depend on besides
 /// its encoded bytes.
@@ -38,7 +38,7 @@ const LIBM: u64 = version_word(LIBM_VERSION);
 
 /// `major.minor.patch`, each part a decimal below 256, as one byte per
 /// part. Anything else fails to compile where it is used in a constant.
-pub(crate) const fn version_word(version: &str) -> u64 {
+pub(super) const fn version_word(version: &str) -> u64 {
     let bytes = version.as_bytes();
     let (mut word, mut part, mut parts, mut digits) = (0_u64, 0_u64, 0, 0);
     let mut i = 0;
@@ -64,7 +64,7 @@ pub(crate) const fn version_word(version: &str) -> u64 {
 const LANGUAGE: u64 = 1;
 
 /// Inputs, then expressions, checked as they are added: see the
-/// [crate docs](crate).
+/// [module docs](super).
 #[derive(Clone, Debug, Default)]
 pub struct Builder {
     inputs: Vec<(String, Type)>,

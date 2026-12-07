@@ -20,9 +20,9 @@ use std::hint::black_box;
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use dapple_field::Edge;
+use dapple_graph::logic::{Scratch, Value};
 use dapple_graph::package::Package;
 use dapple_library::packages::{PACKAGES, PAINTED_STEEL, VARNISHED_BOARD, registry};
-use dapple_logic::{Scratch, Value};
 use dapple_material::Grid;
 use dapple_material::module::{Bind, Context};
 use dapple_material::resource::NoResources;

@@ -34,7 +34,7 @@ are reference-counted programs and rasters with fingerprints.
 
 - **Source** (`package::Package`): versioned, canonical JSON defining a
   module interface, required capabilities and pinned module dependencies,
-  presets, and a step graph with `dapple_logic` expressions, guards
+  presets, and a step graph with `logic` expressions, guards
   (`when`/`unless`, normalized by parsed AST), `select`s and `otherwise`
   pass-throughs.
 - **Execution artifact** (`package::CompiledPackage`): compiled against a
@@ -43,7 +43,15 @@ are reference-counted programs and rasters with fingerprints.
   per-step early cutoff, dynamic conditional reads (skipped steps never run),
   host resource invalidation, and first-class inspection of steps, wiring
   edges, intermediate outputs, resolved `Args`, logic values, guards and
-  step statuses.
+  orthogonal step state.
+
+## Package logic (`logic`)
+
+Typed scalar (`f32`), integer (`u32`) and flag (`bool`) expressions over named
+inputs, compiled into one immutable `Send + Sync` verified `execution_tape`
+`Program` and evaluated on caller-owned `Scratch` with per-op trap spans, bit
+for bit as Rust's `f32` arithmetic and `libm`. Self-contained on
+`execution_tape` alone.
 
 ## Observability
 

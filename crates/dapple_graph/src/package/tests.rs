@@ -588,7 +588,7 @@ fn an_expression_derives_a_step_parameter() {
     assert_eq!(Package::from_json(&text).unwrap(), package);
     let compiled = registry().compile(&package).expect("compiles");
     let program = compiled.logic().expect("one program");
-    assert_eq!(program.outputs(), [dapple_logic::Type::Scalar]);
+    assert_eq!(program.outputs(), [crate::logic::Type::Scalar]);
     for dirt in [0.0_f32, 0.25, 0.5, 0.75, 1.0] {
         let bind = Bind::new().scalar("dirt", dirt);
         let m = realize(&compiled, bind);
@@ -620,9 +620,9 @@ fn expressions_are_checked_when_compiled() {
             assert_eq!(source, "min(dirty, 0.5)");
             assert_eq!(
                 error.kind,
-                dapple_logic::ErrorKind::UnknownName("dirty".into())
+                crate::logic::ErrorKind::UnknownName("dirty".into())
             );
-            assert_eq!(error.span, dapple_logic::Span::new(4, 9));
+            assert_eq!(error.span, crate::logic::Span::new(4, 9));
         }
         other => panic!("{other:?}"),
     }
@@ -639,7 +639,7 @@ fn expressions_are_checked_when_compiled() {
     assert!(matches!(
         compile(&derived("dirt > 0.5")),
         Err(PackageError::Expression { error, .. })
-            if matches!(error.kind, dapple_logic::ErrorKind::Mismatch { .. })
+            if matches!(error.kind, crate::logic::ErrorKind::Mismatch { .. })
     ));
     // A color parameter cannot be derived.
     let mut p = derived("min(dirt, 0.5)");

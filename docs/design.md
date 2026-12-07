@@ -657,9 +657,8 @@ starts.
 |---|---|---|
 | `dapple_field` | Field IR, domains, footprints, intervals, the evaluator, the noise/cellular/pattern op set | yes |
 | `dapple_raster` | Tiled rasters, raster ops, kernels and footprints | yes |
-| `dapple_graph` | Unified incremental execution on `execution_graph`: field/raster `MaterialGraph` (typed ports, tile invalidation, tile budgets, tile reports) and portable material packages (`package`: JSON source, `CompiledPackage`, `PackageSession` with dynamic conditional reads, early cutoff, inspection and `footfall` scopes) | yes |
+| `dapple_graph` | Unified incremental execution on `execution_graph` and `execution_tape`: field/raster `MaterialGraph` (typed ports, tile invalidation, tile budgets, tile reports), portable material packages (`package`: JSON source, `CompiledPackage`, `PackageSession` with dynamic conditional reads, early cutoff, inspection and `footfall` scopes), and typed parameter/guard expressions (`logic`: immutable `Send + Sync` verified `execution_tape` programs run on caller-owned `Scratch` with per-op trap spans, bit for bit as Rust's `f32` arithmetic and `libm`) | yes |
 | `dapple_material` | Material values (OpenPBR bindings, auxiliary channels), the four material operations and their reports, programs over materials, thread-safe modules (`Send + Sync`), resources | yes |
-| `dapple_logic` | Typed scalar, integer and flag expressions over named inputs, compiled to one immutable `Send + Sync` verified `execution_tape` program run on caller-owned `Scratch` with per-op trap spans, bit for bit as Rust's `f32` arithmetic and `libm` | yes |
 | `dapple_encode` | Per-type mip builders, specular AA, packing profiles; PNG/EXR/KTX2 writing and the `ctt` compressor behind `std` | core yes |
 | `dapple_imaging` | Imaging scenes → coverage fields | yes |
 | `dapple_exedra` | `Chart` domain: rasterized chart layouts, seam gutters | yes |
@@ -679,9 +678,10 @@ leaf-only `dapple` facade crate.
 - `glam`, for math;
 - `hashbrown`;
 - `libm`, for deterministic transcendentals;
-- `execution_graph` and `invalidation` (forest-rs);
-- `execution_tape` (forest-rs), in `dapple_logic` only, pinned to a git
-  revision until a release carries its `f32` math intrinsics;
+- `execution_graph`, `execution_tape`, and `invalidation` (forest-rs), with
+  `execution_graph` and `execution_tape` pinned to one git revision until a
+  release carries `NodeOutcome<V, E>`, revision/freshness inspection, and
+  `f32` math intrinsics (`execution_tape` is confined to `dapple_graph::logic`);
 - `imaging` and `kurbo`, in `dapple_imaging` only;
 - `ctt`, `png` and similar, only in `dapple_encode`'s std features;
 - `serde` and `serde_json` (alloc only), in `dapple_graph` for the package format
@@ -1246,7 +1246,7 @@ meaning.
   interface names are now `Cow<'static, str>`, borrowed for native modules
   and owned for loaded ones. Bodies compose modules; field programs stay
   inside native modules for now.
-- **Package logic** (`dapple_logic`): a step parameter can be an
+- **Package logic** (`dapple_graph::logic`): a step parameter can be an
   expression over the package's scalar, integer and flag parameters
   (`{"expr": "max(chipping, 0.5 * weather * weather)"}`), so one knob
   drives several steps. A package's expressions compile into one verified

@@ -34,7 +34,7 @@
 //!
 //! Conditions themselves always run. A guarded step's parameter
 //! expressions run only where it does
-//! ([`dapple_logic::Builder::expression_when`]), so a value that would not
+//! ([`crate::logic::Builder::expression_when`]), so a value that would not
 //! fit, or would stop the program, is no error where the step is skipped.
 
 use alloc::boxed::Box;
@@ -44,9 +44,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
+use crate::logic::{Builder as LogicBuilder, Program, Scratch, Type, Value};
 use dapple_field::hash::hash;
 use dapple_field::scoped::name_word;
-use dapple_logic::{Builder as LogicBuilder, Program, Scratch, Type, Value};
 use dapple_material::module::{
     Args, Bind, Context, InputKind, Interface, Module, ModuleError, ModuleErrorKind, ModuleId,
     OutputDecl, OutputKind, Outputs, ParamKind, ParamValue,
@@ -68,7 +68,7 @@ pub const RESOURCES: &str = "dapple.resources";
 /// Output semantics checked on every instance.
 pub const SEMANTICS: &str = "dapple.semantics";
 /// Expression bindings ([`ParamBinding::Expr`]), in the language of
-/// [`dapple_logic`], at version 1; and, at version 2, guarded steps
+/// [`crate::logic`], at version 1; and, at version 2, guarded steps
 /// ([`super::source::Step::when`], [`super::source::Step::unless`],
 /// [`super::source::Step::otherwise`]) and selects
 /// ([`super::source::Select`]).
@@ -215,7 +215,7 @@ const fn logic_type(kind: ParamKind) -> Option<Type> {
 }
 
 /// Failure attribution for one deduplicated output slot in
-/// [`dapple_logic::Program`].
+/// [`crate::logic::Program`].
 ///
 /// Several usage sites (for example, a derived flag parameter and a guard over
 /// the same expression) may share one program slot. A VM trap while evaluating
@@ -256,7 +256,7 @@ impl UsageRole {
     }
 }
 
-/// One usage site of a compiled `dapple_logic` expression slot.
+/// One usage site of a compiled [`crate::logic`] expression slot.
 #[derive(Clone, Debug)]
 pub(super) struct ExpressionUsage {
     /// Deduplicated output slot in [`Logic::program`].
@@ -377,7 +377,7 @@ impl Draft<'_> {
     }
 
     /// Registers a condition usage (`when`, `unless`, or `select`), deduplicating
-    /// its compiled `dapple_logic::Program` slot by parsed and type-checked
+    /// its compiled [`crate::logic::Program`] slot by parsed and type-checked
     /// syntax tree while always recording a distinct usage entry.
     ///
     /// Returns `(slot, usage_index)`.
@@ -483,7 +483,7 @@ fn expression_error(
     step: &str,
     name: &str,
     source: &str,
-    error: dapple_logic::Error,
+    error: crate::logic::Error,
 ) -> PackageError {
     PackageError::Expression {
         step: step.into(),
@@ -543,7 +543,7 @@ pub(super) struct CompiledOutput {
 /// Read-only description of a step's guard condition, for inspection.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct GuardInfo<'a> {
-    /// Index of the boolean condition in the compiled [`dapple_logic::Program`].
+    /// Index of the boolean condition in the compiled [`crate::logic::Program`].
     pub condition: usize,
     /// Whether the step runs when the condition is `true` (`when`) or `false` (`unless`).
     pub holds: bool,
@@ -566,7 +566,7 @@ pub struct StepInfo<'a> {
     pub otherwise_outputs: Vec<&'a str>,
 }
 
-/// How a compiled `dapple_logic` expression slot is used at one site in a
+/// How a compiled [`crate::logic`] expression slot is used at one site in a
 /// package.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum ExpressionRole<'a> {
@@ -634,7 +634,7 @@ pub enum EdgeSource {
         /// Producer output name.
         output: String,
     },
-    /// A deduplicated result slot of the package's compiled `dapple_logic`
+    /// A deduplicated result slot of the package's compiled [`crate::logic`]
     /// program.
     LogicExpr {
         /// Result slot in [`CompiledPackage::logic`].
@@ -783,7 +783,7 @@ impl CompiledPackage {
         })
     }
 
-    /// Enumerates every `dapple_logic` expression usage site in the compiled
+    /// Enumerates every [`crate::logic`] expression usage site in the compiled
     /// package.
     ///
     /// Structurally identical unconditioned expressions share one deduplicated

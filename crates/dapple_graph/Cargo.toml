@@ -13,10 +13,10 @@ categories = ["graphics", "no-std"]
 [dependencies]
 dapple_encode.workspace = true
 dapple_field.workspace = true
-dapple_logic.workspace = true
 dapple_material.workspace = true
 dapple_raster.workspace = true
 execution_graph.workspace = true
+execution_tape.workspace = true
 footfall.workspace = true
 glam.workspace = true
 invalidation.workspace = true

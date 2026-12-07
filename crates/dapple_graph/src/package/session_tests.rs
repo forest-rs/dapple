@@ -1178,7 +1178,7 @@ fn undemanded_otherwise_reports_freshness_without_forcing_evaluation() {
 }
 
 /// P2 #2 regression: when a derived flag parameter and a guard share the same
-/// expression (in either order), `dapple_logic::Program` deduplicates them
+/// expression (in either order), [`crate::logic::Program`] deduplicates them
 /// into one slot while static and session inspection represent BOTH usages.
 #[test]
 fn shared_flag_param_and_guard_share_slot_with_distinct_usages() {
@@ -1251,7 +1251,7 @@ fn shared_flag_param_and_guard_share_slot_with_distinct_usages() {
         let pkg = Package::from_json(&make_pkg(param_first)).expect("reads");
         let compiled = reg.compile(&pkg).expect("compiles");
 
-        // Deduplicated into ONE compiled slot in dapple_logic::Program!
+        // Deduplicated into ONE compiled slot in `crate::logic::Program`!
         assert_eq!(
             compiled.logic().expect("program").outputs().len(),
             1,
@@ -1291,7 +1291,7 @@ fn shared_flag_param_and_guard_share_slot_with_distinct_usages() {
             let evaluated = session.expressions();
             assert_eq!(evaluated.len(), 2);
             assert!(evaluated.iter().all(|e| {
-                e.slot == 0 && e.value == dapple_logic::Value::Flag(painted) && e.active
+                e.slot == 0 && e.value == crate::logic::Value::Flag(painted) && e.active
             }));
             assert!(
                 evaluated

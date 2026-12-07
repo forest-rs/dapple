@@ -412,10 +412,10 @@ version = "0.0.1"
 dependencies = [
  "dapple_encode",
  "dapple_field",
- "dapple_logic",
  "dapple_material",
  "dapple_raster",
  "execution_graph",
+ "execution_tape",
  "footfall",
  "glam",
  "invalidation",
@@ -463,14 +463,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dapple_logic"
-version = "0.0.1"
-dependencies = [
- "execution_tape",
- "libm",
-]
-
-[[package]]
 name = "dapple_material"
 version = "0.0.1"
 dependencies = [
@@ -502,7 +494,6 @@ dependencies = [
  "dapple_field",
  "dapple_graph",
  "dapple_library",
- "dapple_logic",
  "dapple_material",
  "dapple_raster",
  "execution_graph",

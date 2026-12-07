@@ -8,13 +8,13 @@ use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::error::{Error, ErrorKind};
-use crate::syntax::{Binary, Expr, ExprKind, Unary};
-use crate::{Span, Type};
+use super::error::{Error, ErrorKind};
+use super::syntax::{Binary, Expr, ExprKind, Unary};
+use super::{Span, Type};
 
 /// A function of the language.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Function {
+pub(super) enum Function {
     Min,
     Max,
     Clamp,
@@ -64,7 +64,7 @@ impl Function {
         Self::ToScalar,
     ];
 
-    pub(crate) const fn name(self) -> &'static str {
+    pub(super) const fn name(self) -> &'static str {
         match self {
             Self::Min => "min",
             Self::Max => "max",
@@ -117,23 +117,23 @@ impl Function {
 /// A node of the typed tree: what it computes, its type, and where its
 /// source is.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Typed {
-    pub(crate) node: Node,
-    pub(crate) ty: Type,
-    pub(crate) span: Span,
+pub(super) struct Typed {
+    pub(super) node: Node,
+    pub(super) ty: Type,
+    pub(super) span: Span,
 }
 
 impl Typed {
     /// Structural equality of two typed trees, ignoring source spans and
     /// comparing scalar literals by their IEEE 754 bit pattern.
-    pub(crate) fn same_tree(&self, other: &Self) -> bool {
+    pub(super) fn same_tree(&self, other: &Self) -> bool {
         self.ty == other.ty && self.node.same_node(&other.node)
     }
 }
 
 /// What a typed node computes. Operand types are their nodes' `ty`.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Node {
+pub(super) enum Node {
     Scalar(f32),
     Integer(u32),
     Flag(bool),
@@ -172,8 +172,8 @@ impl Node {
 }
 
 /// The inputs an expression can name.
-pub(crate) struct Scope<'a> {
-    pub(crate) inputs: &'a [(String, Type)],
+pub(super) struct Scope<'a> {
+    pub(super) inputs: &'a [(String, Type)],
 }
 
 fn mismatch(span: Span, expected: Type, found: Type) -> Error {
@@ -241,7 +241,7 @@ impl Scope<'_> {
     }
 
     /// The typed tree of `e`, which must be of type `want` if given.
-    pub(crate) fn elaborate(&self, e: &Expr<'_>, want: Option<Type>) -> Result<Typed, Error> {
+    pub(super) fn elaborate(&self, e: &Expr<'_>, want: Option<Type>) -> Result<Typed, Error> {
         let span = e.span;
         let typed = |node, ty| Typed { node, ty, span };
         match &e.kind {

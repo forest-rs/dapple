@@ -12,7 +12,6 @@ members = [
     "crates/dapple_imaging",
     "crates/dapple_lab",
     "crates/dapple_library",
-    "crates/dapple_logic",
     "crates/dapple_material",
     "crates/dapple_raster",
     "examples/field_gallery",
@@ -102,7 +101,6 @@ dapple_graph = { path = "crates/dapple_graph" }
 dapple_imaging = { path = "crates/dapple_imaging" }
 dapple_lab = { path = "crates/dapple_lab" }
 dapple_library = { path = "crates/dapple_library" }
-dapple_logic = { path = "crates/dapple_logic" }
 dapple_material = { path = "crates/dapple_material" }
 dapple_raster = { path = "crates/dapple_raster" }
 # Pinned to one forest-rs/execution main commit so `execution_graph` and

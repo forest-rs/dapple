@@ -6,7 +6,7 @@
 use alloc::string::String;
 use core::fmt;
 
-use crate::{Span, Type};
+use super::{Span, Type};
 
 /// Why an expression, or a set of them, does not compile.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,7 +20,7 @@ pub struct Error {
 }
 
 impl Error {
-    pub(crate) const fn new(span: Span, kind: ErrorKind) -> Self {
+    pub(super) const fn new(span: Span, kind: ErrorKind) -> Self {
         Self { span, kind }
     }
 }
@@ -136,7 +136,7 @@ impl fmt::Display for Error {
 
 impl core::error::Error for Error {}
 
-/// Why a run of a [`crate::Program`] failed.
+/// Why a run of a [`super::Program`] failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunError {
     /// The expression that failed, by index, when the failure is one

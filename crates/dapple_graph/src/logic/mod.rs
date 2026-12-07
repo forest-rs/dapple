@@ -21,7 +21,7 @@
 //! a step that runs only when a flag holds.
 //!
 //! ```
-//! use dapple_logic::{Builder, Type, Value};
+//! use dapple_graph::logic::{Builder, Type, Value};
 //!
 //! let mut b = Builder::new();
 //! b.input("chipping", Type::Scalar)?;
@@ -113,10 +113,6 @@
 //! modes and between saturating and failing), `%`, and named constants such
 //! as `pi`.
 
-#![no_std]
-
-extern crate alloc;
-
 mod check;
 mod emit;
 mod error;
@@ -144,7 +140,7 @@ impl Span {
 
     /// From the start of `self` to the end of `other`.
     #[must_use]
-    pub(crate) const fn to(self, other: Self) -> Self {
+    const fn to(self, other: Self) -> Self {
         Self::new(self.start, other.end)
     }
 }
@@ -172,7 +168,7 @@ impl Type {
     }
 
     /// Its name with an article, for messages: `a scalar`, `an integer`.
-    pub(crate) const fn with_article(self) -> &'static str {
+    const fn with_article(self) -> &'static str {
         match self {
             Self::Scalar => "a scalar",
             Self::Integer => "an integer",

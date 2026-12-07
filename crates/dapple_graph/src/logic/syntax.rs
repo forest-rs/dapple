@@ -6,12 +6,12 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use crate::Span;
-use crate::error::{Error, ErrorKind};
+use super::Span;
+use super::error::{Error, ErrorKind};
 
 /// How deep a tree may nest. Every later pass recurses over the tree, so
 /// this bounds their stack use whatever the input.
-pub(crate) const MAX_DEPTH: usize = 64;
+pub(super) const MAX_DEPTH: usize = 64;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Token<'s> {
@@ -132,7 +132,7 @@ impl<'s> Lexer<'s> {
 
 /// A unary operator.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Unary {
+pub(super) enum Unary {
     /// `-`
     Neg,
     /// `!`
@@ -141,7 +141,7 @@ pub(crate) enum Unary {
 
 /// A binary operator.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Binary {
+pub(super) enum Binary {
     Add,
     Sub,
     Mul,
@@ -187,7 +187,7 @@ impl Binary {
         }
     }
 
-    pub(crate) const fn is_comparison(self) -> bool {
+    pub(super) const fn is_comparison(self) -> bool {
         matches!(
             self,
             Self::Lt | Self::Gt | Self::Le | Self::Ge | Self::Eq | Self::Ne
@@ -195,7 +195,7 @@ impl Binary {
     }
 
     /// Its spelling, for messages.
-    pub(crate) const fn symbol(self) -> &'static str {
+    pub(super) const fn symbol(self) -> &'static str {
         match self {
             Self::Add => "`+`",
             Self::Sub => "`-`",
@@ -215,15 +215,15 @@ impl Binary {
 
 /// A syntax tree node: what it is, and where.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Expr<'s> {
-    pub(crate) kind: ExprKind<'s>,
-    pub(crate) span: Span,
+pub(super) struct Expr<'s> {
+    pub(super) kind: ExprKind<'s>,
+    pub(super) span: Span,
     /// The depth of the tree below and including this node.
     depth: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum ExprKind<'s> {
+pub(super) enum ExprKind<'s> {
     /// A number's text, and whether it has a fraction or an exponent.
     Number(&'s str, bool),
     Bool(bool),
@@ -406,7 +406,7 @@ impl<'s> Parser<'s> {
 }
 
 /// Parses `source` as one expression.
-pub(crate) fn parse(source: &str) -> Result<Expr<'_>, Error> {
+pub(super) fn parse(source: &str) -> Result<Expr<'_>, Error> {
     let mut parser = Parser {
         lexer: Lexer { source, at: 0 },
         token: Token::End,
